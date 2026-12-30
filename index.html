@@ -442,18 +442,6 @@
         <div class="library">
           <h2>Striping library</h2>
           <p class="lib-hint">Right-click the drawing to search these. Starred items (up to 15) are listed there first.</p>
-          <div class="lib-template">
-            <label for="templateSelect">Start from a trade template</label>
-            <div class="lib-add">
-              <select id="templateSelect" aria-describedby="templateHint"><option value="">Choose a trade…</option></select>
-              <button class="btn" id="templateLoad" title="Add this trade's line items to the library as labelled tools">Load</button>
-            </div>
-            <p class="lib-hint" id="templateHint">Each line of the trade's price sheet becomes a labelled tool, and the template summary exports them in order.</p>
-          </div>
-          <div class="lib-template">
-            <button class="btn" type="button" id="findWallsBtn" title="Propose the wall runs on this sheet from its CAD wall layers and legend, flagged for you to check">Find walls on this sheet</button>
-            <p class="lib-hint">On CAD PDFs that keep their layers: new walls by legend type ("proposed partition", "half height"), measured along their centrelines, flagged for you to check. They count toward a template's Walls line.</p>
-          </div>
           <div class="lib-add">
             <input type="text" id="presetLabel" placeholder="Label, e.g. D.29" autocomplete="off" aria-label="Preset label" />
             <button class="btn" id="presetSave" title="Save the current tool + this label as a reusable preset">+ Save</button>
@@ -484,8 +472,6 @@
             <div class="menu menu-up menu-right hidden" id="exportMoreMenu" role="menu" aria-label="Other formats">
               <button class="menu-item" type="button" role="menuitem" id="exportCsvBtn" title="Download the markups list as CSV">CSV</button>
               <button class="menu-item" type="button" role="menuitem" id="copyTsvBtn" title="Copy the list for pasting into Excel">Copy for a spreadsheet</button>
-              <button class="menu-item" type="button" role="menuitem" id="templateExportBtn" title="Every line of the loaded trade template, in order, with its quantity" hidden>Template summary (Excel)</button>
-              <button class="menu-item" type="button" role="menuitem" id="templateCopyBtn" title="Copy the template's lines and quantities for pasting into a price sheet" hidden>Copy template quantities</button>
               <button class="menu-item" type="button" role="menuitem" id="reportBtn" title="Printable report: marked-up sheets and quantities">Printable report</button>
               <button class="menu-item" type="button" role="menuitem" id="savePdfBtn" title="Save the PDF with markups as standard annotations"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 8v7M9 12l3 3 3-3"/></svg><span>Save into the PDF</span></button>
             </div>

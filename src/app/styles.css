@@ -2066,15 +2066,8 @@ table.demo-results td.mono {
   font-size: 12px;
   padding: 6px 9px;
 }
-.lib-template {
-  margin: 4px 0 14px;
-}
-.lib-template label {
-  font-size: 12px;
-  font-weight: 600;
-}
 .lib-hint {
-  margin: 0;
+  margin: 0 0 10px;
   font-size: 11.5px;
   color: var(--text-dim);
 }
@@ -2215,7 +2208,6 @@ table.demo-results td.mono {
 .library > .lib-add,
 .library > .preset-list,
 .library > .lib-hint,
-.lib-template,
 .columns-box,
 .list-tools {
   padding-inline: 16px;

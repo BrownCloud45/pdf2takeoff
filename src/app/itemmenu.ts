@@ -106,6 +106,7 @@ function open(x: number, y: number): void {
 
 function close(): void {
   menu.classList.add('hidden');
+  input.blur(); // or the next tool shortcut is typed into the hidden box
 }
 
 export function initItemMenu(surface: HTMLElement): void {
