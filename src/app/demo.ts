@@ -21,6 +21,13 @@ import { formatLength, formatArea } from '../engine/units';
 
 let playing = false;
 let cancelled = false;
+/** the units to go back to after the demo, whose drawing is metric */
+let unitsBefore: typeof state.displayUnit | null = null;
+
+function showUnits(u: typeof state.displayUnit): void {
+  state.displayUnit = u;
+  (document.getElementById('unitSelect') as HTMLSelectElement).value = u;
+}
 
 const sleep = (ms: number) =>
   new Promise<void>((resolve, reject) => {
@@ -59,6 +66,8 @@ export async function playDemo(): Promise<void> {
   cancelled = false;
   exitCompare();
   document.body.classList.add('demo');
+  unitsBefore ??= state.displayUnit;
+  showUnits('m');
   document.getElementById('demoEnd')?.classList.add('hidden');
   hideCaption();
   try {
@@ -169,6 +178,9 @@ export function stopDemo(): void {
   hideCaption();
   document.getElementById('demoEnd')?.classList.add('hidden');
   document.body.classList.remove('demo');
+  if (unitsBefore) showUnits(unitsBefore);
+  unitsBefore = null;
+  emit();
 }
 
 /** The "this is the output" card — the same numbers the Excel export contains. */

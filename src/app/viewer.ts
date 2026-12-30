@@ -375,6 +375,7 @@ function bindPan(): void {
 
   svg.addEventListener('pointerdown', (e) => {
     if (!doc) return;
+    if (e.button === 2) return; // right-click opens the item menu
     const wantPan = e.button === 1 || spaceDown || state.tool === 'pan';
     if (!wantPan) return;
     // clicking a markup selects/drags it — don't also pan the canvas

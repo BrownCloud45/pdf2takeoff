@@ -3,13 +3,41 @@
 // label, so takeoffs come out grouped without renaming rows. Presets persist
 // globally in IndexedDB, not per file.
 
-import { state, emit } from './state';
+import { state, emit, calibrationFor, type ToolPreset } from './state';
+import { MAX_FAVORITES, withStripingItems } from '../engine/striping';
 import { savePresets } from './persistence';
 import { setTool, showHint } from './tools';
 import { TAKEOFF_TEMPLATES, templateById } from '../engine/templates';
 import { findWalls } from './walls';
 
 const TEMPLATE_KEY = 'p2t-template';
+const STRIPING_KEY = 'p2t-striping-library';
+
+/** Put the striping items in the library once; after that it is the user's to edit. */
+export function seedStriping(saved: ToolPreset[]): ToolPreset[] {
+  try {
+    if (saved.length && localStorage.getItem(STRIPING_KEY)) return saved;
+    localStorage.setItem(STRIPING_KEY, '1');
+  } catch {
+    // storage blocked: nothing was saved either, so seeding again is right
+  }
+  const presets = withStripingItems(saved);
+  void savePresets(presets);
+  return presets;
+}
+
+/** Star or unstar an item. False when the favorites are already full. */
+export function toggleFavorite(p: ToolPreset): boolean {
+  if (!p.fav && state.presets.filter((x) => x.fav).length >= MAX_FAVORITES) return false;
+  p.fav = !p.fav;
+  void savePresets(state.presets);
+  renderLibrary();
+  return true;
+}
+
+export function typeIcon(type: ToolPreset['type']): string {
+  return type === 'length' ? '📏' : type === 'area' ? '⬡' : type === 'count' ? '🔢' : type === 'perimeter' ? '↻' : type === 'volume' ? '◨' : '∠';
+}
 
 /** Show the template exports once a trade template is loaded. */
 export function syncTemplateExports(): void {
@@ -92,11 +120,17 @@ export function initLibrary(): void {
     const del = target.closest('[data-del-preset]');
     if (del) {
       const idx = Number(del.getAttribute('data-del-preset'));
-      state.presets.splice(idx, 1);
-      if (state.activePreset && state.presets.length === 0) state.activePreset = null;
+      const [gone] = state.presets.splice(idx, 1);
+      if (state.activePreset === gone) state.activePreset = null;
       void savePresets(state.presets);
       renderLibrary();
       emit();
+      return;
+    }
+    const star = target.closest('[data-fav-preset]');
+    if (star) {
+      const p = state.presets[Number(star.getAttribute('data-fav-preset'))];
+      if (p && !toggleFavorite(p)) showHint(`Favorites are full (${MAX_FAVORITES}). Unstar one first.`);
       return;
     }
     const chip = target.closest('[data-preset]');
@@ -113,7 +147,10 @@ export function activatePreset(index: number): void {
   state.activePreset = preset;
   setTool(preset.type);
   state.activePreset = preset; // setTool keeps matching types, restore anyway
-  showHint(`${preset.label} · click to place; pick another tool to stop`);
+  const drawn = preset.type !== 'count' && preset.type !== 'note';
+  const how = drawn ? 'click along it, double-click to finish' : 'click each one';
+  const noScale = drawn && preset.type !== 'angle' && !calibrationFor(state.pageNum) ? ' · set the scale (C) to see its quantity' : '';
+  showHint(`${preset.label} · ${how}${noScale} · right-click for another item`);
   renderLibrary();
   emit();
 }
@@ -124,7 +161,7 @@ export function renderLibrary(): void {
   if (state.presets.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'preset-empty';
-    empty.textContent = 'Save a tool + label once (e.g. Length “Skirting”); click it later to measure pre-labelled.';
+    empty.textContent = 'Save a tool + label once (e.g. Length “D.29”); click it later to measure pre-labelled.';
     listEl.appendChild(empty);
     return;
   }
@@ -132,8 +169,7 @@ export function renderLibrary(): void {
     const chip = document.createElement('button');
     chip.className = 'preset-chip' + (state.activePreset === p ? ' active' : '');
     chip.dataset.preset = String(i);
-    const icon = p.type === 'length' ? '📏' : p.type === 'area' ? '⬡' : p.type === 'count' ? '🔢' : p.type === 'perimeter' ? '↻' : p.type === 'volume' ? '◨' : '∠';
-    chip.innerHTML = `<span class="tag tag-${p.type}">${icon} ${p.type}</span><span class="preset-label">${escapeHtml(p.label)}</span><span class="preset-del" data-del-preset="${i}" title="Delete preset">✕</span>`;
+    chip.innerHTML = `<span class="tag tag-${p.type}">${typeIcon(p.type)} ${p.type}</span><span class="preset-label">${escapeHtml(p.label)}</span><span class="preset-fav${p.fav ? ' on' : ''}" data-fav-preset="${i}" title="${p.fav ? 'Remove from' : 'Add to'} the right-click favorites">${p.fav ? '★' : '☆'}</span><span class="preset-del" data-del-preset="${i}" title="Delete preset">✕</span>`;
     chip.title = `Measure ${p.type} pre-labelled “${p.label}”`;
     listEl.appendChild(chip);
   });

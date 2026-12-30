@@ -11,7 +11,8 @@ import { saveAnnotatedPdf, importMarkups } from './pdfio';
 import { playDemo, stopDemo } from './demo';
 import { exportXlsx } from './table';
 import { initPageStrip } from './pagestrip';
-import { initLibrary, renderLibrary } from './library';
+import { initItemMenu } from './itemmenu';
+import { initLibrary, renderLibrary, seedStriping } from './library';
 import { startSession, stopSession, sessionActive, getPeers } from './session';
 import { loadPresets, loadColumns } from './persistence';
 import { initColumns, renderColumns } from './columns';
@@ -56,10 +57,11 @@ initTable();
 initCompare(canvas, pageEl);
 initPageStrip(document.getElementById('pageStrip')!);
 initLibrary();
+initItemMenu(scrollEl);
 initColumns();
 initLayers();
 void loadPresets().then((presets) => {
-  state.presets = presets;
+  state.presets = seedStriping(presets);
   renderLibrary();
 });
 void loadColumns().then((columns) => {

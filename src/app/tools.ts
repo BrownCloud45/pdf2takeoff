@@ -153,8 +153,10 @@ function eventToPdf(e: PointerEvent | MouseEvent): Pt | null {
   return viewToPdf(v);
 }
 
+const IS_MAC = /Mac/.test(navigator.platform);
+
 function onPointerDown(e: PointerEvent): void {
-  if (e.button !== 0) return;
+  if (e.button !== 0 || (IS_MAC && e.ctrlKey)) return; // Ctrl+click is a Mac's right-click
   if (e.target instanceof Element && e.target.closest('[data-id]') && state.tool === 'pan') {
     const g = e.target.closest('[data-id]')!;
     const id = g.getAttribute('data-id')!;
@@ -441,6 +443,11 @@ function finishDraft(): void {
   renderPreview(null);
   renderMarkups();
   emit();
+}
+
+/** Keep a run in progress before another item takes over (one with too few points is dropped). */
+export function finishLine(): void {
+  if (draft.length && (state.tool === 'length' || state.tool === 'area' || state.tool === 'perimeter')) finishDraft();
 }
 
 function pushDraftMarkup(type: 'length' | 'area' | 'perimeter' | 'volume' | 'angle', depth?: number): void {

@@ -440,7 +440,8 @@
 
         <section class="panel-view" id="viewLibrary" role="tabpanel" aria-labelledby="tabLibrary" hidden>
         <div class="library">
-          <h2>Tool library</h2>
+          <h2>Striping library</h2>
+          <p class="lib-hint">Right-click the drawing to search these. Starred items (up to 15) are listed there first.</p>
           <div class="lib-template">
             <label for="templateSelect">Start from a trade template</label>
             <div class="lib-add">
@@ -454,7 +455,7 @@
             <p class="lib-hint">On CAD PDFs that keep their layers: new walls by legend type ("proposed partition", "half height"), measured along their centrelines, flagged for you to check. They count toward a template's Walls line.</p>
           </div>
           <div class="lib-add">
-            <input type="text" id="presetLabel" placeholder="Label, e.g. Skirting" autocomplete="off" aria-label="Preset label" />
+            <input type="text" id="presetLabel" placeholder="Label, e.g. D.29" autocomplete="off" aria-label="Preset label" />
             <button class="btn" id="presetSave" title="Save the current tool + this label as a reusable preset">+ Save</button>
           </div>
           <div id="presetList" class="preset-list" aria-label="Saved tool presets"></div>

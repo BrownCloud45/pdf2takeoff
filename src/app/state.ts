@@ -8,6 +8,7 @@ import type { Viewport } from '../engine/viewports';
 import { resolveCalibration } from '../engine/viewports';
 import { paperFactor } from '../engine/inputs';
 import { metersPerPtForRatio, ratioForMetersPerPt } from '../engine/units';
+import type { LibraryItem } from '../engine/striping';
 import type { CustomColumn, TakeoffData } from '../engine/export';
 
 export type { Calibration, Markup, MarkupType, Pt };
@@ -15,10 +16,8 @@ export { markupLength, markupArea, distPt, defaultLabel, nextId } from '../engin
 
 export type ToolId = 'pan' | 'calibrate' | 'viewport' | 'length' | 'area' | 'count' | 'perimeter' | 'volume' | 'angle' | 'note' | 'fill' | 'scan';
 
-export interface ToolPreset {
-  type: MarkupType;
-  label: string;
-}
+/** A library item: a tool plus the label it measures under. */
+export type ToolPreset = LibraryItem;
 
 /** What the sheet says about a page's scale once it is set (Flow State scale chip). */
 export interface ScaleCheck {
@@ -67,7 +66,7 @@ export const state: AppState = {
   pageNum: 1,
   zoom: 1,
   fit: 'width',
-  displayUnit: 'm',
+  displayUnit: 'ft', // striping is bid by the linear foot
   tool: 'pan',
   calibrations: new Map(),
   imagePages: new Map(),
