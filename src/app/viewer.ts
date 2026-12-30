@@ -335,14 +335,11 @@ function bindWheel(): void {
     'wheel',
     (e) => {
       if (!doc) return;
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        // holding Shift makes some browsers report the wheel as sideways
-        const delta = e.deltaY || e.deltaX;
-        const factor = Math.exp(-delta * WHEEL_ZOOM * (e.shiftKey ? 0.5 : 1));
-        zoomAt(e.clientX, e.clientY, factor);
-      }
-      // plain wheel/touchpad scrolls the container natively
+      e.preventDefault();
+      // holding Shift makes some browsers report the wheel as sideways
+      const delta = e.deltaY || e.deltaX;
+      const factor = Math.exp(-delta * WHEEL_ZOOM * (e.shiftKey ? 0.5 : 1));
+      zoomAt(e.clientX, e.clientY, factor);
     },
     { passive: false },
   );

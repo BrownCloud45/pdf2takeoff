@@ -37,7 +37,7 @@ export function showHint(text: string): void {
 }
 
 const HINTS: Record<string, string> = {
-  pan: 'Drag to pan (right-drag with any tool) · Ctrl+wheel to zoom · click a markup to select it',
+  pan: 'Drag to pan (right-drag with any tool) · wheel to zoom (Shift: slower) · click a markup to select it',
   calibrate: 'Click two ends of a known dimension to calibrate the scale',
   length: 'Click each vertex of the run · right-click or Enter to finish · Esc cancels',
   area: 'Click each corner of the area · right-click or Enter to finish · Esc cancels',
