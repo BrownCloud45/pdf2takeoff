@@ -645,6 +645,11 @@ select.btn {
   /* margin-centering (not place-items) so top overflow stays scrollable */
 }
 
+#scrollContainer.panning,
+#scrollContainer.panning * {
+  cursor: grabbing !important;
+}
+
 #pageWrap {
   position: relative;
   margin: 36px auto 88px;

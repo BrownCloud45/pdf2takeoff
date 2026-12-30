@@ -1,12 +1,12 @@
-// Right-click on the drawing: a search box over the striping library with the
+// Right-click on the drawing (with nothing being measured): a search box over the striping library with the
 // favorites listed under it. Choosing an item switches to its tool with its
 // label, so the next click measures or counts it.
 
 import { state } from './state';
-import { hasDoc } from './viewer';
+import { bindRightButton } from './viewer';
 import { compareState } from './compare';
 import { activatePreset, toggleFavorite, typeIcon } from './library';
-import { finishLine } from './tools';
+import { endDraft } from './tools';
 import { closeMenus } from './chrome';
 import { MAX_FAVORITES, searchLibrary } from '../engine/striping';
 import type { ToolPreset } from './state';
@@ -90,7 +90,6 @@ function choose(i: number): void {
   const p = shown[i];
   if (!p) return;
   close();
-  finishLine(); // a run still being drawn is kept, under the item it was started with
   activatePreset(state.presets.indexOf(p));
 }
 
@@ -124,10 +123,9 @@ export function initItemMenu(surface: HTMLElement): void {
   headEl = menu.querySelector('.item-head')!;
   listEl = menu.querySelector('.item-list')!;
 
-  surface.addEventListener('contextmenu', (e) => {
-    if (!hasDoc() || compareState.active) return;
-    e.preventDefault();
-    open(e.clientX, e.clientY);
+  bindRightButton((x, y) => {
+    if (compareState.active || endDraft()) return;
+    open(x, y);
   });
 
   input.addEventListener('input', () => {

@@ -327,6 +327,9 @@ export function pdfToView(p: { x: number; y: number }): ViewPt {
 
 // --- interaction: wheel zoom, drag pan ---
 
+/** Zoom per wheel unit: one notch (100) is about 28%, or 13% with Shift held. */
+const WHEEL_ZOOM = 0.0025;
+
 function bindWheel(): void {
   scrollEl.addEventListener(
     'wheel',
@@ -334,7 +337,9 @@ function bindWheel(): void {
       if (!doc) return;
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
-        const factor = Math.exp(-e.deltaY * 0.01);
+        // holding Shift makes some browsers report the wheel as sideways
+        const delta = e.deltaY || e.deltaX;
+        const factor = Math.exp(-delta * WHEEL_ZOOM * (e.shiftKey ? 0.5 : 1));
         zoomAt(e.clientX, e.clientY, factor);
       }
       // plain wheel/touchpad scrolls the container natively
@@ -355,7 +360,7 @@ function bindPan(): void {
 
   svg.addEventListener('pointerdown', (e) => {
     if (!doc) return;
-    if (e.button === 2) return; // right-click opens the item menu
+    if (e.button === 2) return; // bindRightButton has it
     const wantPan = e.button === 1 || spaceDown || state.tool === 'pan';
     if (!wantPan) return;
     // clicking a markup selects/drags it — don't also pan the canvas
@@ -378,6 +383,62 @@ function bindPan(): void {
     svg.addEventListener('pointermove', move);
     svg.addEventListener('pointerup', up);
     svg.addEventListener('pointercancel', up);
+  });
+}
+
+/** How far (px) the right button may wander and still be a click, not a drag. */
+const CLICK_SLOP = 4;
+
+/**
+ * The right button on the drawing: a drag pans, whatever tool is active; a
+ * press without a drag calls `onClick`. The browser's own menu is kept away,
+ * whether it asks on the press (Mac, Linux) or after the release (Windows,
+ * when our own menu may already be under the pointer).
+ */
+export function bindRightButton(onClick: (x: number, y: number) => void): void {
+  let pressed = false; // the last press was the right button, on the drawing
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      pressed = !!doc && e.button === 2 && scrollEl.contains(e.target as Node);
+    },
+    true,
+  );
+  window.addEventListener(
+    'contextmenu',
+    (e) => {
+      if (pressed && e.button === 2) return e.preventDefault();
+      // the menu key, a long press, or Ctrl+click on a Mac: no drag to wait for
+      if (!doc || !scrollEl.contains(e.target as Node)) return;
+      e.preventDefault();
+      onClick(e.clientX, e.clientY);
+    },
+    true,
+  );
+  scrollEl.addEventListener('pointerdown', (e) => {
+    if (!doc || e.button !== 2) return;
+    scrollEl.setPointerCapture(e.pointerId);
+    const from = { x: e.clientX, y: e.clientY, left: scrollEl.scrollLeft, top: scrollEl.scrollTop };
+    let dragging = false;
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - from.x;
+      const dy = ev.clientY - from.y;
+      if (!dragging && Math.hypot(dx, dy) <= CLICK_SLOP) return;
+      dragging = true;
+      scrollEl.classList.add('panning');
+      scrollEl.scrollLeft = from.left - dx;
+      scrollEl.scrollTop = from.top - dy;
+    };
+    const end = (ev: PointerEvent) => {
+      scrollEl.removeEventListener('pointermove', move);
+      scrollEl.removeEventListener('pointerup', end);
+      scrollEl.removeEventListener('pointercancel', end);
+      scrollEl.classList.remove('panning');
+      if (!dragging && ev.type === 'pointerup') onClick(ev.clientX, ev.clientY);
+    };
+    scrollEl.addEventListener('pointermove', move);
+    scrollEl.addEventListener('pointerup', end);
+    scrollEl.addEventListener('pointercancel', end);
   });
 }
 

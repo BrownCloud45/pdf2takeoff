@@ -111,9 +111,9 @@ export function activatePreset(index: number): void {
   state.activePreset = preset; // setTool keeps matching types, restore anyway
   const drawn = preset.type !== 'count' && preset.type !== 'note';
   const share = preset.factor ? ` · ${Math.round(preset.factor * 100)}% of the area counts` : '';
-  const how = preset.type === 'area' ? `outline all of it, double-click to finish${share}` : drawn ? 'click along it, double-click to finish' : 'click each one';
+  const how = preset.type === 'area' ? `outline all of it, right-click to finish${share}` : drawn ? 'click along it, right-click to finish' : 'click each one';
   const noScale = drawn && preset.type !== 'angle' && !calibrationFor(state.pageNum) ? ' · set the scale (C) to see its quantity' : '';
-  showHint(`${preset.label} · ${how}${noScale} · right-click for another item`);
+  showHint(`${preset.label} · ${how}${noScale} · ${drawn ? 'then right-click' : 'right-click'} for another item`);
   renderLibrary();
   emit();
 }

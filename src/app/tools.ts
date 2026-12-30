@@ -37,13 +37,13 @@ export function showHint(text: string): void {
 }
 
 const HINTS: Record<string, string> = {
-  pan: 'Drag to pan · Ctrl+wheel to zoom · click a markup to select it',
+  pan: 'Drag to pan (right-drag with any tool) · Ctrl+wheel to zoom · click a markup to select it',
   calibrate: 'Click two ends of a known dimension to calibrate the scale',
-  length: 'Click each vertex of the run · double-click or Enter to finish · Esc cancels',
-  area: 'Click each corner of the area · double-click or Enter to finish · Esc cancels',
+  length: 'Click each vertex of the run · right-click or Enter to finish · Esc cancels',
+  area: 'Click each corner of the area · right-click or Enter to finish · Esc cancels',
   count: 'Click to place a count mark · each click counts one item',
-  perimeter: 'Click each corner of the boundary · double-click or Enter to close · Esc cancels',
-  volume: 'Click each corner of the area · double-click or Enter to finish, then enter the depth',
+  perimeter: 'Click each corner of the boundary · right-click or Enter to close · Esc cancels',
+  volume: 'Click each corner of the area · right-click or Enter to finish, then enter the depth',
   angle: 'Click the corner vertex, then one point on each ray',
   note: 'Click where the note belongs, then type the text in the list (rename)',
   fill: 'Click inside a room or slab — the fill reads its area off the walls',
@@ -445,9 +445,25 @@ function finishDraft(): void {
   emit();
 }
 
-/** Keep a run in progress before another item takes over (one with too few points is dropped). */
-export function finishLine(): void {
-  if (draft.length && (state.tool === 'length' || state.tool === 'area' || state.tool === 'perimeter')) finishDraft();
+/**
+ * A right-click while measuring: finish what has two or more points, cancel
+ * what has one. False when nothing was being drawn.
+ */
+export function endDraft(): boolean {
+  if (!draft.length && !calibFirst) return false;
+  const need = state.tool === 'length' ? 2 : 3;
+  if (draft.length > 1 && draft.length < need) {
+    hint('This needs at least 3 points · click another, or press Esc to cancel');
+    return true;
+  }
+  if (draft.length > 1) finishDraft();
+  else {
+    draft = [];
+    calibFirst = null;
+    renderPreview(null);
+    hint('Cancelled · click to start again, or right-click for another item');
+  }
+  return true;
 }
 
 function pushDraftMarkup(type: 'length' | 'area' | 'perimeter' | 'volume' | 'angle', depth?: number): void {
