@@ -83,6 +83,7 @@ setStatusHint((text) => {
 
 async function openBytes(bytes: Uint8Array, name: string, notes: string[] = []): Promise<void> {
   exitCompare();
+  stopDemo(); // or it keeps drawing its measurements on this file
   stopSession(); // a new drawing starts a fresh channel
   $('loading').classList.remove('hidden');
   try {

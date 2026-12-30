@@ -125,7 +125,7 @@ export function initItemMenu(surface: HTMLElement): void {
   listEl = menu.querySelector('.item-list')!;
 
   surface.addEventListener('contextmenu', (e) => {
-    if (!hasDoc() || compareState.active || document.body.classList.contains('demo')) return;
+    if (!hasDoc() || compareState.active) return;
     e.preventDefault();
     open(e.clientX, e.clientY);
   });
