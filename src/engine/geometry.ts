@@ -39,6 +39,7 @@ export function markupAngle(m: Markup): number {
   return d;
 }
 
+/** The polygon's area in m², times the markup's factor when it has one. */
 export function markupArea(m: Markup, metersPerPt: number): number {
   const pts = m.points;
   const n = pts.length;
@@ -51,7 +52,7 @@ export function markupArea(m: Markup, metersPerPt: number): number {
   }
   const areaPt = Math.abs(sum) / 2;
   const mPerPt = metersPerPt;
-  return areaPt * mPerPt * mPerPt;
+  return areaPt * mPerPt * mPerPt * (m.factor ?? 1);
 }
 
 export function distPt(a: Pt, b: Pt): number {

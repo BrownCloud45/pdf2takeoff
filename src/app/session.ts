@@ -87,6 +87,7 @@ export function syncUpsertMarkup(m: Markup): void {
     points: m.points.map((p): Pt => ({ x: p.x, y: p.y })),
     createdAt: m.createdAt,
     ...(m.depth !== undefined ? { depth: m.depth } : {}),
+    ...(m.factor !== undefined ? { factor: m.factor } : {}),
     ...(m.status !== undefined ? { status: m.status } : {}),
   };
   d.getMap<Markup>('markups').set(m.id, value);

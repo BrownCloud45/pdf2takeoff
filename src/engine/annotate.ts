@@ -35,7 +35,9 @@ function contentsFor(m: Markup, calibrations: Map<number, Calibration>, displayU
     ...(m.status ? [`[${m.status}]`] : []),
     ...(m.layer ? [`[layer:${m.layer}]`] : []),
   ];
-  const body = contentsBody(m, resolveCalibration(m, calibrations, viewports), displayUnit);
+  // an area factor rides along like a volume's depth, scale set or not
+  const share = m.type === 'area' && m.factor !== undefined ? ` (${Math.round(m.factor * 100)}% of area)` : '';
+  const body = contentsBody(m, resolveCalibration(m, calibrations, viewports), displayUnit) + share;
   return tags.length ? `${body} ${tags.join(' ')}` : body;
 }
 

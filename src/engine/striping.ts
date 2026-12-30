@@ -10,14 +10,25 @@ export interface LibraryItem {
   label: string;
   /** shown in the right-click menu before anything is typed */
   fav?: boolean;
+  /** area items only: the share of the outlined area that counts (0.5 = half) */
+  factor?: number;
 }
 
 export const MAX_FAVORITES = 15;
 
-const DETAILS =
-  '1 2 3 4 5 6 7 8 9 10 11 12 13 14 14A 15 16 17 18 19 20 21 22 23 24 25 25A 26 27 27A 27B 27C 28 29 30 31 32 34 34A 35 36 36A 36B 37 37A 37B 38 38A 38B 38C 39 39A 40 40A 41 41A'.split(' ');
+/** The common ones; the user adds the rest they need. */
+const DETAILS = '1 2 5 8 9 11 12 21 22 24 25 27B 28 29 31 32 36 37 38 38A 39 39A 40 41'.split(' ');
 
 const LINES = ['Limit Line', 'Yield Line', 'Crosswalk', '4" White', '4" Yellow', '6" White', '8" White', '12" White', '12" Yellow', '24" White', 'Red Curb', 'Remove Striping'];
+
+/**
+ * 24" bars are paid by the square foot: outline the whole crosswalk. In a 2x2
+ * continental (2 ft bars, 2 ft gaps) only half of that is paint.
+ */
+export const WIDE_CROSSWALKS: readonly LibraryItem[] = [
+  { type: 'area', label: '24" Crosswalk' },
+  { type: 'area', label: '24" Crosswalk 2x2', factor: 0.5 },
+];
 
 const MARKINGS = [
   'Stop', 'Stop Ahead', 'Yield', 'Signal Ahead', 'Slow', 'School', 'Ped Xing', 'Xing', 'Only', 'Keep Clear', 'Bus Only', 'No Parking', 'Fire Lane', 'RxR',
@@ -35,6 +46,7 @@ const item = (type: MarkupType) => (label: string): LibraryItem => (FAVORITES.ha
 export const STRIPING_ITEMS: readonly LibraryItem[] = [
   ...DETAILS.map((d) => `D.${d}`).map(item('length')),
   ...LINES.map(item('length')),
+  ...WIDE_CROSSWALKS,
   ...MARKINGS.map(item('count')),
 ];
 

@@ -33,7 +33,8 @@ function el<K extends keyof SVGElementTagNameMap>(
 }
 
 function labelText(m: Markup): string {
-  const value = formatMarkupValue(m, calibrationForMarkup(m), state.displayUnit) || '-';
+  const share = m.type === 'area' && m.factor !== undefined ? ` (${Math.round(m.factor * 100)}%)` : '';
+  const value = (formatMarkupValue(m, calibrationForMarkup(m), state.displayUnit) || '-') + share;
   return m.label === defaultLabel(m.type) ? value : `${m.label}: ${value}`;
 }
 

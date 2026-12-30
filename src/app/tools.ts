@@ -459,6 +459,7 @@ function pushDraftMarkup(type: 'length' | 'area' | 'perimeter' | 'volume' | 'ang
     points: [...draft],
     createdAt: Date.now(),
     ...(depth !== undefined ? { depth } : {}),
+    ...(type === 'area' && state.activePreset?.type === 'area' && state.activePreset.factor ? { factor: state.activePreset.factor } : {}),
     ...(getActiveLayer() !== DEFAULT_LAYER ? { layer: getActiveLayer() } : {}),
   });
   state.lastAction = null;

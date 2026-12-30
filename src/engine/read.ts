@@ -77,7 +77,10 @@ export function parseMarkups(annots: AnnotationLike[], page: number, startIndex:
     // inventory item attributes (inventory.ts) sit just before the status and layer tags
     const itemMatch = tagged.match(/\s*\[item:([^\]]*)\]$/);
     const item = itemMatch ? parseItemTag(itemMatch[1]) : undefined;
-    const contents = itemMatch ? tagged.slice(0, itemMatch.index).trimEnd() : tagged;
+    const untagged = itemMatch ? tagged.slice(0, itemMatch.index).trimEnd() : tagged;
+    // an area's factor, as annotate.ts writes it after the value: "… 50.00 ft² (50% of area)"
+    const shareMatch = subtype === 'Polygon' ? untagged.match(/ \((\d+)% of area\)$/) : null;
+    const contents = shareMatch ? untagged.slice(0, shareMatch.index) : untagged;
 
     const toPt = (x: number, y: number): { x: number; y: number } => ({ x, y });
     let points: { x: number; y: number }[] = [];
@@ -153,6 +156,7 @@ export function parseMarkups(annots: AnnotationLike[], page: number, startIndex:
       points,
       createdAt: Date.now() + startIndex + found.length,
       ...(depth !== undefined ? { depth } : {}),
+      ...(shareMatch && type === 'area' ? { factor: Number(shareMatch[1]) / 100 } : {}),
       ...(statusMatch ? { status: statusMatch[1] as 'check' | 'confirmed' } : {}),
       ...(layerMatch ? { layer: layerMatch[1] } : {}),
       ...(item && type === 'count' ? { item } : {}),

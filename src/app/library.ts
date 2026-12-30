@@ -4,7 +4,7 @@
 // globally in IndexedDB, not per file.
 
 import { state, emit, calibrationFor, type ToolPreset } from './state';
-import { MAX_FAVORITES, withStripingItems } from '../engine/striping';
+import { MAX_FAVORITES, WIDE_CROSSWALKS, withStripingItems } from '../engine/striping';
 import { savePresets } from './persistence';
 import { setTool, showHint } from './tools';
 
@@ -13,8 +13,15 @@ const STRIPING_KEY = 'p2t-striping-library';
 /** Put the striping items in the library once; after that it is the user's to edit. */
 export function seedStriping(saved: ToolPreset[]): ToolPreset[] {
   try {
-    if (saved.length && localStorage.getItem(STRIPING_KEY)) return saved;
-    localStorage.setItem(STRIPING_KEY, '1');
+    const seeded = localStorage.getItem(STRIPING_KEY);
+    if (saved.length && seeded === '2') return saved;
+    localStorage.setItem(STRIPING_KEY, '2');
+    if (saved.length && seeded === '1') {
+      // seeded before the square-foot crosswalks existed: add just those
+      const presets = [...saved, ...WIDE_CROSSWALKS.map((p) => ({ ...p }))];
+      void savePresets(presets);
+      return presets;
+    }
   } catch {
     // storage blocked: nothing was saved either, so seeding again is right
   }
@@ -103,7 +110,8 @@ export function activatePreset(index: number): void {
   setTool(preset.type);
   state.activePreset = preset; // setTool keeps matching types, restore anyway
   const drawn = preset.type !== 'count' && preset.type !== 'note';
-  const how = drawn ? 'click along it, double-click to finish' : 'click each one';
+  const share = preset.factor ? ` · ${Math.round(preset.factor * 100)}% of the area counts` : '';
+  const how = preset.type === 'area' ? `outline all of it, double-click to finish${share}` : drawn ? 'click along it, double-click to finish' : 'click each one';
   const noScale = drawn && preset.type !== 'angle' && !calibrationFor(state.pageNum) ? ' · set the scale (C) to see its quantity' : '';
   showHint(`${preset.label} · ${how}${noScale} · right-click for another item`);
   renderLibrary();

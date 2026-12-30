@@ -132,4 +132,14 @@ check('viewport value differs from page-scale value', expectedVp !== expectedPag
   check('label mentioning depth keeps the real depth', v?.depth !== undefined && Math.abs(v.depth - 0.2) < 0.005 && v.label === pad.label, `got depth ${v?.depth}, label "${v?.label}"`);
 }
 
+{
+  // an area factor (2x2 continental crosswalk) survives the save, with and without a scale
+  const box = (id, extra = {}) => ({ id, page: 1, type: 'area', label: '24" Crosswalk 2x2', factor: 0.5, points: [{ x: 60, y: 90 }, { x: 160, y: 90 }, { x: 160, y: 190 }, { x: 60, y: 190 }], createdAt: 1, ...extra });
+  for (const cals of [calibrations, new Map()]) {
+    const bytes = await buildAnnotatedPdf({ bytes: await basePdf(), markups: [box('f1', { status: 'confirmed', layer: 'Striping' })], calibrations: cals, displayUnit: 'ft' });
+    const [m] = (await readBack(bytes)).markups;
+    check(`area factor round-trips ${cals.size ? 'with' : 'without'} a scale`, m.type === 'area' && m.factor === 0.5 && m.label === '24" Crosswalk 2x2' && m.status === 'confirmed' && m.layer === 'Striping', JSON.stringify(m));
+  }
+}
+
 console.log('\nround-trip check: all steps passed');

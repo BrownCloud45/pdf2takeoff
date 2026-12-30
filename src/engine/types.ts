@@ -41,6 +41,8 @@ export interface Markup {
   createdAt: number;
   /** Volume only: the extrusion depth in metres. */
   depth?: number;
+  /** Area only: the share of the outlined area that counts (0.5 for a 2x2 continental crosswalk). */
+  factor?: number;
   /** Review status: 'check' = needs verification, 'confirmed' = verified. */
   status?: 'check' | 'confirmed';
   /** Layer name; absent = the default layer. */
