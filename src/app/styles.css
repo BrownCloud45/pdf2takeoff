@@ -635,6 +635,23 @@ select.btn {
   cursor: pointer;
 }
 
+/* short windows: closer together, so the last tool stays on screen */
+@media (min-width: 861px) and (max-height: 720px) {
+  .rail {
+    padding: 4px 0;
+    gap: 0;
+  }
+  .rail-snap {
+    padding: 3px 0 0;
+    gap: 1px;
+  }
+}
+
+/* the Labels box is unticked (a measurement being drawn still shows its size) */
+#overlay.no-labels #markupsLayer .sheet-label {
+  display: none;
+}
+
 #snapLayer path {
   fill: none;
   stroke: #ea580c;

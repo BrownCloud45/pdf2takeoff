@@ -49,6 +49,7 @@ function labelText(m: Markup): string {
 
 function addLabel(g: SVGGElement, text: string, at: Pt): void {
   const t = el('text', {
+    class: 'sheet-label',
     x: at.x,
     y: at.y - 8,
     'text-anchor': 'middle',
@@ -123,6 +124,7 @@ function renderViewport(v: { points: Pt[]; metersPerPt: number; source: string }
   );
   const c = centroid(pts);
   const label = el('text', {
+    class: 'sheet-label',
     x: c.x, y: c.y - 6, 'text-anchor': 'middle', 'font-size': 8, fill: '#b45309',
     'paint-order': 'stroke', stroke: '#ffffff', 'stroke-width': 2.4, 'stroke-linejoin': 'round',
     'font-family': 'ui-monospace, SFMono-Regular, Menlo, monospace',
