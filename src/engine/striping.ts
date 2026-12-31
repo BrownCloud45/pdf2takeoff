@@ -4,6 +4,7 @@
 // ordinary preset the user can star, delete or add to.
 
 import type { MarkupType } from './types.ts';
+import { cleanFormula } from './formula.ts';
 
 export interface LibraryItem {
   type: MarkupType;
@@ -12,6 +13,10 @@ export interface LibraryItem {
   fav?: boolean;
   /** area items only: the share of the outlined area that counts (0.5 = half) */
   factor?: number;
+  /** adjusts each measurement's quantity (see Markup.formula) */
+  formula?: string;
+  /** line colour, "#rrggbb" */
+  color?: string;
 }
 
 export const MAX_FAVORITES = 15;
@@ -85,7 +90,7 @@ export function searchLibrary<T extends LibraryItem>(items: readonly T[], query:
 
 /** The library as a file, to carry to another browser or computer. */
 export function libraryFile(items: readonly LibraryItem[]): string {
-  return JSON.stringify({ striping_library: 1, items: items.map(({ type, label, fav, factor }) => ({ type, label, ...(fav ? { fav } : {}), ...(factor ? { factor } : {}) })) }, null, 1);
+  return JSON.stringify({ striping_library: 1, items: items.map(({ type, label, fav, factor, formula, color }) => ({ type, label, ...(fav ? { fav } : {}), ...(factor ? { factor } : {}), ...(formula ? { formula } : {}), ...(color ? { color } : {}) })) }, null, 1);
 }
 
 const TYPES = new Set<string>(['length', 'area', 'count', 'perimeter', 'volume', 'angle', 'note']);
@@ -108,7 +113,10 @@ export function parseLibrary(text: string): LibraryItem[] | null {
     if (!label || !TYPES.has(r.type as string) || seen.has(key)) continue;
     seen.add(key);
     const factor = r.type === 'area' && typeof r.factor === 'number' && r.factor > 0 && r.factor < 1 ? { factor: r.factor } : {};
-    items.push({ type: r.type as MarkupType, label, ...(r.fav && favs++ < MAX_FAVORITES ? { fav: true } : {}), ...factor });
+    const read = typeof r.formula === 'string' ? cleanFormula(r.formula) : null;
+    const formula = read && 'formula' in read && read.formula ? { formula: read.formula } : {};
+    const color = typeof r.color === 'string' && /^#[0-9a-f]{6}$/i.test(r.color) ? { color: r.color.toLowerCase() } : {};
+    items.push({ type: r.type as MarkupType, label, ...(r.fav && favs++ < MAX_FAVORITES ? { fav: true } : {}), ...factor, ...formula, ...color });
   }
   return items.length ? items : null;
 }

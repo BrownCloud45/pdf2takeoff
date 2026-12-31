@@ -123,3 +123,19 @@ export function formulaUsesOnlyVars(formula: string, allowed: string[]): boolean
   }
   return evaluateFormula(formula, Object.fromEntries(allowed.map((v) => [v, 1]))) !== null;
 }
+
+/**
+ * A typed quantity formula, tidied: "* 1.1", "x 0.5" and "=value*2" all work.
+ * '' clears it. The error says what to type instead.
+ */
+export function cleanFormula(typed: string): { formula: string } | { error: string } {
+  let s = typed.trim().toLowerCase().replace(/^=\s*/, '').replace(/×/g, '*').replace(/÷/g, '/').replace(/\s+/g, ' ');
+  if (!s) return { formula: '' };
+  if (s.includes('%')) return { error: 'Write percentages as decimals: value * 0.5 for half, value * 1.1 to add 10%.' };
+  s = s.replace(/^x(?=[\s\d.(])/, '*').replace(/(\d|\)|value)\s*x\s*(?=[\d.(v])/g, '$1 * ');
+  s = s.replace(/(^|[^\d])\.(?=\d)/g, '$10.');
+  if (/^[*/+-]/.test(s)) s = `value ${s}`;
+  if (!/\bvalue\b/.test(s)) return { error: 'Use the word value for the measured quantity, like value * 1.1' };
+  if (s.length > 80 || !formulaUsesOnlyVars(s, ['value'])) return { error: 'That formula does not work. Use value, numbers, + - * / and brackets, like value * 1.1' };
+  return { formula: s };
+}

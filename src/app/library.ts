@@ -7,6 +7,10 @@ import { state, emit, calibrationFor, type ToolPreset } from './state';
 import { MAX_FAVORITES, WIDE_CROSSWALKS, withStripingItems, libraryFile, parseLibrary } from '../engine/striping';
 import { savePresets } from './persistence';
 import { setTool, showHint } from './tools';
+import { colorPicker, restyle, setColor, setFormula } from './itemstyle';
+import { colorOf } from './render';
+import { formulaOf } from '../engine/export';
+import { cleanFormula } from '../engine/formula';
 
 const STRIPING_KEY = 'p2t-striping-library';
 
@@ -44,6 +48,9 @@ export function typeIcon(type: ToolPreset['type']): string {
 }
 
 let listEl: HTMLElement;
+/** The item in the form, when it is one being edited. */
+let editing: ToolPreset | null = null;
+let editItem: (p: ToolPreset) => void = () => {};
 
 export function initLibrary(): void {
   listEl = document.getElementById('presetList')!;
@@ -51,43 +58,84 @@ export function initLibrary(): void {
   const field = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const name = field<HTMLInputElement>('itemName');
   const unit = field<HTMLSelectElement>('itemUnit');
-  const share = field<HTMLInputElement>('itemShare');
+  const formula = field<HTMLInputElement>('itemFormula');
   const fav = field<HTMLInputElement>('itemFav');
   const error = field('itemError');
-  const syncShare = () => (field('itemShareRow').hidden = unit.value !== 'area');
+  let color = '';
+  const picker = colorPicker((c) => showColor(c));
+  const showColor = (c: string) => picker.set((color = c), unit.value);
+  field('itemColor').append(picker.el);
+  unit.addEventListener('change', () => showColor(color));
+
   const showForm = (on: boolean) => {
     form.hidden = !on;
     error.textContent = '';
     if (on) name.focus();
   };
-  unit.addEventListener('change', syncShare);
-  field('itemAddBtn').addEventListener('click', () => showForm(form.hidden));
-  field('itemCancel').addEventListener('click', () => showForm(false));
+  /** Fill the form from an item to edit, or empty it to add one. */
+  const fill = (p: ToolPreset | null) => {
+    editing = p;
+    form.reset();
+    // only the measures the form offers; other tools' items keep their own
+    const offered = !p || [...unit.options].some((o) => o.value === p.type);
+    unit.disabled = !offered;
+    if (p) {
+      name.value = p.label;
+      if (offered) unit.value = p.type;
+      formula.value = formulaOf(p);
+      fav.checked = !!p.fav;
+    }
+    showColor(p?.color ?? '');
+    field('itemSubmit').textContent = p ? 'Save Item' : 'Add';
+  };
+  editItem = (p) => {
+    fill(p);
+    showForm(true);
+    form.scrollIntoView({ block: 'nearest' });
+  };
+  field('itemAddBtn').addEventListener('click', () => {
+    const adding = !form.hidden && !editing;
+    fill(null);
+    showForm(!adding);
+  });
+  field('itemCancel').addEventListener('click', () => {
+    fill(null);
+    showForm(false);
+  });
   form.addEventListener('submit', (e) => {
     e.preventDefault();
+    const was = editing;
     const label = name.value.trim();
-    const type = unit.value as ToolPreset['type'];
-    const percent = type === 'area' ? Number(share.value) : 100;
-    const full = state.presets.filter((p) => p.fav).length >= MAX_FAVORITES;
+    const type = was && unit.disabled ? was.type : (unit.value as ToolPreset['type']);
+    const full = state.presets.filter((p) => p.fav && p !== was).length >= MAX_FAVORITES;
+    const read = cleanFormula(formula.value);
     error.textContent = !label
       ? 'Type a name first.'
-      : state.presets.some((p) => p.type === type && p.label.toLowerCase() === label.toLowerCase())
+      : state.presets.some((p) => p !== was && p.type === type && p.label.toLowerCase() === label.toLowerCase())
         ? `${label} is already in the library.`
-        : !(percent > 0 && percent <= 100)
-          ? 'The share must be between 1 and 100%.'
+        : 'error' in read
+          ? read.error
           : fav.checked && full
             ? `Favorites are full (${MAX_FAVORITES}). Unstar one first, or untick Favorite.`
             : '';
-    if (error.textContent) return;
-    state.presets.push({ type, label, ...(fav.checked ? { fav: true } : {}), ...(percent < 100 ? { factor: Math.round(percent) / 100 } : {}) });
+    if (error.textContent || 'error' in read) return;
+    const item: ToolPreset = was ?? { type, label };
+    const restyled = was && ((was.color ?? '') !== color || formulaOf(was) !== read.formula);
+    item.type = type;
+    item.label = label;
+    item.fav = fav.checked;
+    setColor(item, color);
+    if (formulaOf(item) !== read.formula) setFormula(item, read.formula);
+    if (!was) state.presets.push(item);
+    const changed = restyled ? restyle(item) : 0;
     void savePresets(state.presets);
-    form.reset();
-    syncShare();
+    fill(null);
     renderLibrary();
-    listEl.scrollTop = listEl.scrollHeight;
+    if (!was) listEl.scrollTop = listEl.scrollHeight;
     emit();
-    showHint(`${label} added to the library`);
-    name.focus(); // ready for the next one
+    showHint(was ? `${label} saved${changed ? ` · ${changed} measurement${changed === 1 ? '' : 's'} on this drawing updated` : ''}` : `${label} added to the library`);
+    if (was) showForm(false);
+    else name.focus(); // ready for the next one
   });
 
   field('librarySave').addEventListener('click', () => {
@@ -107,6 +155,7 @@ export function initLibrary(): void {
     const items = parseLibrary(await f.text());
     if (!items) return showHint(`${f.name} is not a saved striping library`);
     if (!confirm(`Replace the ${state.presets.length} items in this library with the ${items.length} in ${f.name}?`)) return;
+    field('itemCancel').click(); // it may hold an item that is going
     state.presets = items;
     state.activePreset = null;
     void savePresets(items);
@@ -122,9 +171,16 @@ export function initLibrary(): void {
       const idx = Number(del.getAttribute('data-del-preset'));
       const [gone] = state.presets.splice(idx, 1);
       if (state.activePreset === gone) state.activePreset = null;
+      if (editing === gone) field('itemCancel').click();
       void savePresets(state.presets);
       renderLibrary();
       emit();
+      return;
+    }
+    const edit = target.closest('[data-edit-preset]');
+    if (edit) {
+      const p = state.presets[Number(edit.getAttribute('data-edit-preset'))];
+      if (p) editItem(p);
       return;
     }
     const star = target.closest('[data-fav-preset]');
@@ -148,10 +204,10 @@ export function activatePreset(index: number): void {
   setTool(preset.type);
   state.activePreset = preset; // setTool keeps matching types, restore anyway
   const drawn = preset.type !== 'count' && preset.type !== 'note';
-  const share = preset.factor ? ` · ${Math.round(preset.factor * 100)}% of the area counts` : '';
-  const how = preset.type === 'area' ? `outline all of it, right-click to finish${share}` : drawn ? 'click along it, right-click to finish' : 'click each one';
+  const share = formulaOf(preset) ? ` · quantity: ${formulaOf(preset)}` : '';
+  const how = preset.type === 'area' ? 'outline all of it, right-click to finish' : drawn ? 'click along it, right-click to finish' : 'click each one';
   const noScale = drawn && preset.type !== 'angle' && !calibrationFor(state.pageNum) ? ' · set the scale (C) to see its quantity' : '';
-  showHint(`${preset.label} · ${how}${noScale} · ${drawn ? 'then right-click' : 'right-click'} for another item`);
+  showHint(`${preset.label} · ${how}${share}${noScale} · ${drawn ? 'then right-click' : 'right-click'} for another item`);
   renderLibrary();
   emit();
 }
@@ -170,8 +226,8 @@ export function renderLibrary(): void {
     const chip = document.createElement('button');
     chip.className = 'preset-chip' + (state.activePreset === p ? ' active' : '');
     chip.dataset.preset = String(i);
-    chip.innerHTML = `<span class="tag tag-${p.type}">${typeIcon(p.type)} ${p.type}</span><span class="preset-label">${escapeHtml(p.label)}</span><span class="preset-fav${p.fav ? ' on' : ''}" data-fav-preset="${i}" title="${p.fav ? 'Remove from' : 'Add to'} the right-click favorites">${p.fav ? '★' : '☆'}</span><span class="preset-del" data-del-preset="${i}" title="Delete preset">✕</span>`;
-    chip.title = `Measure ${p.type} pre-labelled “${p.label}”`;
+    chip.innerHTML = `<span class="tag tag-${p.type}">${typeIcon(p.type)} ${p.type}</span><span class="preset-dot" style="background:${colorOf(p)}"></span><span class="preset-label">${escapeHtml(p.label)}</span><span class="preset-edit" data-edit-preset="${i}" title="Edit name, color and formula">✎</span><span class="preset-fav${p.fav ? ' on' : ''}" data-fav-preset="${i}" title="${p.fav ? 'Remove from' : 'Add to'} the right-click favorites">${p.fav ? '★' : '☆'}</span><span class="preset-del" data-del-preset="${i}" title="Delete preset">✕</span>`;
+    chip.title = `Measure ${p.type} pre-labelled “${p.label}”${formulaOf(p) ? ` · ${formulaOf(p)}` : ''}`;
     listEl.appendChild(chip);
   });
 }

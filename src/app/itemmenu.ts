@@ -7,6 +7,7 @@ import { bindRightButton } from './viewer';
 import { compareState } from './compare';
 import { activatePreset, toggleFavorite, typeIcon } from './library';
 import { endDraft } from './tools';
+import { colorOf } from './render';
 import { closeMenus } from './chrome';
 import { MAX_FAVORITES, searchLibrary } from '../engine/striping';
 import type { ToolPreset } from './state';
@@ -52,7 +53,10 @@ function render(): void {
         if (toggleFavorite(p)) render();
         else headEl.textContent = `Favorites are full (${MAX_FAVORITES}). Unstar one first.`;
       });
-      row.append(kind, label, star);
+      const dot = document.createElement('span');
+      dot.className = 'preset-dot';
+      dot.style.background = colorOf(p);
+      row.append(kind, dot, label, star);
       row.addEventListener('mousemove', () => {
         active = i;
         mark(false);

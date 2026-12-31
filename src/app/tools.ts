@@ -17,6 +17,7 @@ import { ocrPage, ocrCorridor } from './ocr';
 import { findScaleRatio, nearestDimensionValue, roomLabelPoints, wordsFromTextItem } from '../engine/ocr';
 import { scaleVotesFromWords, checkAgainstSheet, doorWidthCheck } from '../engine/scale';
 import { dynamicFill, sheetDoorWidthPx, DOOR_CHECK_MAX_PX } from '../engine/dynamicfill';
+import { styleFor } from './itemstyle';
 import { snapped, clearSnapMark } from './snap';
 import { renderRaster } from './raster';
 import type { RasterPage } from '../engine/ports';
@@ -211,6 +212,7 @@ function onPointerDown(e: PointerEvent): void {
         type: 'count',
         layer: getActiveLayer() !== DEFAULT_LAYER ? getActiveLayer() : undefined,
         label: state.activePreset?.type === 'count' ? state.activePreset.label : defaultLabel('count'),
+        ...styleFor('count', nextLabel('count')),
         points: [p],
         createdAt: Date.now(),
       };
@@ -228,6 +230,7 @@ function onPointerDown(e: PointerEvent): void {
         type: 'note',
         layer: getActiveLayer() !== DEFAULT_LAYER ? getActiveLayer() : undefined,
         label: state.activePreset?.type === 'note' ? state.activePreset.label : 'Note',
+        ...styleFor('note', state.activePreset?.type === 'note' ? state.activePreset.label : 'Note'),
         points: [p],
         createdAt: Date.now(),
       };
@@ -345,6 +348,7 @@ async function runFill(p: Pt): Promise<void> {
       type: 'area',
       layer: getActiveLayer() !== DEFAULT_LAYER ? getActiveLayer() : undefined,
       label: state.activePreset?.type === 'area' ? state.activePreset.label : 'Filled area',
+      ...styleFor('area', state.activePreset?.type === 'area' ? state.activePreset.label : 'Filled area'),
       points: result.points,
       createdAt: Date.now(),
     };
@@ -404,6 +408,7 @@ async function runScan(p: Pt): Promise<void> {
       type: 'count',
       layer: getActiveLayer() !== DEFAULT_LAYER ? getActiveLayer() : undefined,
       label: hit.label ?? fallbackLabel,
+      ...styleFor('count', hit.label ?? fallbackLabel),
       points: [{ x: hit.x, y: hit.y }],
       createdAt: Date.now(),
       status: 'check',
@@ -471,16 +476,20 @@ export function endDraft(): boolean {
   return true;
 }
 
+/** What the next measurement of a type will be called. */
+const nextLabel = (type: Markup['type']): string => (state.activePreset?.type === type ? state.activePreset.label : defaultLabel(type));
+
 function pushDraftMarkup(type: 'length' | 'area' | 'perimeter' | 'volume' | 'angle', depth?: number): void {
+  const label = nextLabel(type);
   state.markups.push({
     id: nextId('mk'),
     page: state.pageNum,
     type,
-    label: state.activePreset?.type === type ? state.activePreset.label : defaultLabel(type),
+    label,
     points: [...draft],
     createdAt: Date.now(),
     ...(depth !== undefined ? { depth } : {}),
-    ...(type === 'area' && state.activePreset?.type === 'area' && state.activePreset.factor ? { factor: state.activePreset.factor } : {}),
+    ...styleFor(type, label),
     ...(getActiveLayer() !== DEFAULT_LAYER ? { layer: getActiveLayer() } : {}),
   });
   state.lastAction = null;
@@ -492,7 +501,7 @@ function refreshPreview(): void {
   if (state.tool === 'viewport') {
     if (draft.length > 0) spec = { kind: 'area', points: draft, cursor };
   } else if (state.tool === 'length' || state.tool === 'area' || state.tool === 'perimeter' || state.tool === 'volume' || state.tool === 'angle') {
-    if (draft.length > 0) spec = { kind: state.tool, points: draft, cursor };
+    if (draft.length > 0) spec = { kind: state.tool, points: draft, cursor, color: styleFor(state.tool, nextLabel(state.tool)).color };
   } else if (state.tool === 'calibrate' && calibFirst) {
     spec = { kind: 'calibrate', points: [calibFirst], cursor };
   }

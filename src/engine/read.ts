@@ -4,7 +4,8 @@
 // shapes PDF libraries hand back, and returns plain Markups.
 
 import type { Markup } from './types.ts';
-import { ANNOTATION_AUTHOR } from './annotate.ts';
+import { ANNOTATION_AUTHOR, customColor } from './annotate.ts';
+import { cleanFormula } from './formula.ts';
 import { parseItemTag } from './inventory.ts';
 import { toMeters, type Unit } from './units.ts';
 
@@ -71,9 +72,14 @@ export function parseMarkups(annots: AnnotationLike[], page: number, startIndex:
     const contentsRaw = strOf(a.contentsObj) ?? (typeof a.contents === 'string' ? a.contents : '');
     const layerMatch = contentsRaw.match(/\[layer:([^\]]+)\]\s*$/);
     const statusMatch = contentsRaw.match(/\[(check|confirmed)\](?:\s*\[layer:[^\]]+\])?\s*$/);
-    const tagged = (statusMatch || layerMatch)
+    const inner = (statusMatch || layerMatch)
       ? contentsRaw.slice(0, (statusMatch ?? layerMatch)!.index!).trimEnd()
       : contentsRaw;
+    // the quantity formula, then the item attributes, sit before those
+    const formulaMatch = inner.match(/\s*\[formula:([^\]]*)\]$/);
+    const read = formulaMatch ? cleanFormula(formulaMatch[1]) : null;
+    const formula = read && 'formula' in read ? read.formula : '';
+    const tagged = formulaMatch ? inner.slice(0, formulaMatch.index).trimEnd() : inner;
     // inventory item attributes (inventory.ts) sit just before the status and layer tags
     const itemMatch = tagged.match(/\s*\[item:([^\]]*)\]$/);
     const item = itemMatch ? parseItemTag(itemMatch[1]) : undefined;
@@ -148,6 +154,7 @@ export function parseMarkups(annots: AnnotationLike[], page: number, startIndex:
       if (l !== null) label = l;
     }
 
+    const color = customColor(type, numsOf(a.color));
     found.push({
       id: `im-${page}-${startIndex + found.length}`,
       page,
@@ -157,6 +164,8 @@ export function parseMarkups(annots: AnnotationLike[], page: number, startIndex:
       createdAt: Date.now() + startIndex + found.length,
       ...(depth !== undefined ? { depth } : {}),
       ...(shareMatch && type === 'area' ? { factor: Number(shareMatch[1]) / 100 } : {}),
+      ...(formula ? { formula } : {}),
+      ...(color ? { color } : {}),
       ...(statusMatch ? { status: statusMatch[1] as 'check' | 'confirmed' } : {}),
       ...(layerMatch ? { layer: layerMatch[1] } : {}),
       ...(item && type === 'count' ? { item } : {}),

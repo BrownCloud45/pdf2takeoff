@@ -7,6 +7,9 @@ import {
   groupTotal,
   valueParts,
   formatMarkupValue,
+  formatCount,
+  formulaOf,
+  inUnit,
   buildMatrix,
   toDelimited,
   xlsxBytes,
@@ -18,7 +21,7 @@ import { syncUpsertMarkup, syncDeleteMarkup, syncClearMarkups } from './session'
 import { columnValuesFor } from './columns';
 import { isVisibleLayer, layerOf, DEFAULT_LAYER } from './layers';
 import { fileStem } from './inputs';
-import { COLORS, scanStyle } from './render';
+import { colorOf, scanStyle } from './render';
 
 let tbody: HTMLElement;
 let totalsEl: HTMLElement;
@@ -191,7 +194,7 @@ function renderTotals(): void {
     const { total, uncalibrated } = groupTotal(g, calibrationForMarkup);
     let value = '';
     let unit = '';
-    if (g.type === 'count') [value, unit] = [String(g.items.length), 'ea'];
+    if (g.type === 'count') [value, unit] = [formatCount(total ?? 0), 'ea'];
     else if (g.type === 'angle') value = '—'; // angles don't sum
     else if (total === null) unit = 'not calibrated';
     else if (g.type === 'length' || g.type === 'perimeter') [value, unit] = splitUnit(formatLength(total, state.displayUnit));
@@ -205,6 +208,9 @@ function renderTotals(): void {
     const notes: string[] = [];
     if (uncalibrated && total !== null) notes.push(`${uncalibrated} not calibrated`);
     if (pages > 1) notes.push(`${pages} pages`);
+    const formulas = [...new Set(g.items.map(formulaOf))];
+    if (formulas.length > 1) notes.push(`formula on ${g.items.filter(formulaOf).length} of ${g.items.length}`);
+    else if (formulas[0]) notes.push(escapeHtml(formulas[0]));
     const layers = [...new Set(g.items.map(layerOf))];
     if (layers.length > 1) notes.push(`${layers.length} layers`);
     else if (layers[0] !== DEFAULT_LAYER) notes.push(escapeHtml(layers[0]));
@@ -213,7 +219,7 @@ function renderTotals(): void {
       : notes.length
         ? `<small>${notes.join(' · ')}</small>`
         : '';
-    const extras = columnValuesFor(g.type === 'count' ? g.items.length : total, g.items.length);
+    const extras = columnValuesFor(total === null ? null : inUnit(total, g.type, state.displayUnit), g.items.length);
 
     const key = groupKey(g);
     const row = document.createElement('button');
@@ -221,9 +227,9 @@ function renderTotals(): void {
     row.className = `qrow${focus === key ? ' sel' : ''}`;
     row.dataset.key = key;
     row.setAttribute('aria-pressed', String(state.focusLabel === key));
-    row.title = `Show only ${g.label} on the drawing · right-click to move it to a layer`;
+    row.title = `Show only ${g.label} on the drawing · right-click for its color, formula and layer`;
     row.innerHTML =
-      `<span class="qrow-dot" style="background:${COLORS[g.type] ?? '#64748b'}"></span>` +
+      `<span class="qrow-dot" style="background:${colorOf(g.items[0])}"></span>` +
       `<span class="qrow-name"><b>${escapeHtml(g.label)}</b>${sub}</span>` +
       `<span class="qrow-val">${escapeHtml(value)}${unit ? `<em>${escapeHtml(unit)}</em>` : ''}</span>` +
       (extras.length ? `<span class="qrow-extra">${extras.map((x) => `${escapeHtml(x.name)}: ${escapeHtml(x.text)}`).join(' · ')}</span>` : '');

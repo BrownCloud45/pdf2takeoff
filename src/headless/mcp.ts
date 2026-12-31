@@ -20,7 +20,7 @@ import { renderRasterNode } from './raster-node.ts';
 import { readMarkups, renderPagePng, scanDocAt, scanDocAllPages, compareDocs, compareFolders, quantityDelta, pageWordsWithOcr, fillHintsFor, sheetDimensions, fillLayerConfig, wallRunsOnPage } from './ops.ts';
 import { terminateOcr } from './ocr-node.ts';
 import { statSync } from 'node:fs';
-import { markupLength, markupArea, markupPerimeter, markupVolume, markupAngle, defaultLabel, nextId, distPt } from '../engine/geometry.ts';
+import { markupLength, markupArea, markupPerimeter, markupVolume, markupAngle, markupCount, defaultLabel, nextId, distPt } from '../engine/geometry.ts';
 import { buildMatrix, toDelimited, xlsxBytes } from '../engine/export.ts';
 import { buildAnnotatedPdf } from '../engine/annotate.ts';
 import { METERS_PER_PT, toMeters, metersPerPtForRatio } from '../engine/units.ts';
@@ -74,7 +74,7 @@ function markupRows(d: OpenDoc) {
     const cal = d.calibrations.get(m.page);
     const value =
       m.type === 'count'
-        ? 1
+        ? markupCount(m)
         : m.type === 'angle'
           ? markupAngle(m)
           : cal

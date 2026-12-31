@@ -23,6 +23,15 @@ export const COLORS: Record<string, string> = {
   calibrate: '#d97706',
 };
 
+/** What a markup is drawn in: its own colour, or its type's. */
+export const colorOf = (m: { type: string; color?: string }): string => m.color ?? COLORS[m.type] ?? '#333';
+
+/** Black or white, whichever reads on a colour. */
+export function inkOn(hex: string): string {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return r * 0.299 + g * 0.587 + b * 0.114 > 165 ? '#111827' : '#ffffff';
+}
+
 function el<K extends keyof SVGElementTagNameMap>(
   name: K,
   attrs: Record<string, string | number> = {},
@@ -33,7 +42,7 @@ function el<K extends keyof SVGElementTagNameMap>(
 }
 
 function labelText(m: Markup): string {
-  const share = m.type === 'area' && m.factor !== undefined ? ` (${Math.round(m.factor * 100)}%)` : '';
+  const share = m.formula ? ' (adj.)' : m.type === 'area' && m.factor !== undefined ? ` (${Math.round(m.factor * 100)}%)` : '';
   const value = (formatMarkupValue(m, calibrationForMarkup(m), state.displayUnit) || '-') + share;
   return m.label === defaultLabel(m.type) ? value : `${m.label}: ${value}`;
 }
@@ -138,7 +147,7 @@ function addVertices(g: SVGGElement, pts: { x: number; y: number }[], color: str
 }
 
 function renderMarkup(m: Markup): SVGGElement {
-  const color = COLORS[m.type] ?? '#333';
+  const color = colorOf(m);
   const selected = m.id === state.selectedId;
   const focus = state.focusLabel === `${m.type}|${m.label}`;
   const g = el('g', {
@@ -244,7 +253,7 @@ function renderMarkup(m: Markup): SVGGElement {
       'dominant-baseline': 'central',
       'font-size': 8,
       'font-weight': '700',
-      fill: flagged ? HUMAN : '#ffffff',
+      fill: flagged ? HUMAN : inkOn(color),
       'font-family': 'ui-monospace, SFMono-Regular, Menlo, monospace',
     });
     t.textContent = String(num);
@@ -259,12 +268,13 @@ export interface PreviewSpec {
   kind: 'length' | 'area' | 'perimeter' | 'volume' | 'angle' | 'calibrate';
   points: Pt[]; // PDF space
   cursor: Pt | null;
+  color?: string;
 }
 
 export function renderPreview(spec: PreviewSpec | null): void {
   previewLayer.replaceChildren();
   if (!spec || spec.points.length === 0) return;
-  const color = spec.kind === 'calibrate' ? COLORS.calibrate : COLORS[spec.kind];
+  const color = spec.kind === 'calibrate' ? COLORS.calibrate : (spec.color ?? COLORS[spec.kind]);
   const g = el('g', { class: 'preview' });
   const pts = spec.points.map(pdfToView);
   const cur = spec.cursor ? pdfToView(spec.cursor) : null;

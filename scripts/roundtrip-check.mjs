@@ -142,4 +142,16 @@ check('viewport value differs from page-scale value', expectedVp !== expectedPag
   }
 }
 
+{
+  // a custom colour and formula survive the save, on every kind of markup
+  const pts = [{ x: 60, y: 90 }, { x: 160, y: 90 }, { x: 160, y: 190 }];
+  const all = ['length', 'area', 'count', 'perimeter'].map((type, i) => ({ id: type, page: 1, type, label: type, points: type === 'count' ? [pts[0]] : pts, createdAt: i, formula: '(value + 2) * 0.5', color: '#eab308', status: 'check', layer: 'L 1' }));
+  for (const cals of [calibrations, new Map()]) {
+    const { markups: back } = await readBack(await buildAnnotatedPdf({ bytes: await basePdf(), markups: all, calibrations: cals, displayUnit: 'ft' }));
+    check(`colour and formula round-trip ${cals.size ? 'with' : 'without'} a scale`, back.length === 4 && all.every((m, i) => ['label', 'formula', 'color', 'status', 'layer'].every((k) => back[i][k] === m[k]) && (cals.size === 0 || back[i].type === m.type)), JSON.stringify(back));
+  }
+  const { markups: plain } = await readBack(await buildAnnotatedPdf({ bytes: await basePdf(), markups: all.map(({ color, formula, ...m }) => m), calibrations, displayUnit: 'ft' }));
+  check('a default colour reads back as the default', plain.every((m) => !('color' in m) && !('formula' in m)), JSON.stringify(plain));
+}
+
 console.log('\nround-trip check: all steps passed');

@@ -3,8 +3,8 @@
 
 import type { Calibration, Markup, MarkupType } from './types.ts';
 import type { DisplayUnit } from './units.ts';
-import { markupLength, markupArea, markupPerimeter, markupVolume, markupAngle } from './geometry.ts';
-import { formatLength, formatArea, formatVolume } from './units.ts';
+import { markupLength, markupArea, markupPerimeter, markupVolume, markupAngle, markupCount, asMeasured } from './geometry.ts';
+import { formatLength, formatArea, formatVolume, metersTo } from './units.ts';
 import { evaluateFormula } from './formula.ts';
 import { resolveCalibration, type Viewport } from './viewports.ts';
 
@@ -51,7 +51,7 @@ export function groupsOf(markups: Markup[]): Group[] {
  * the items left out because their page has no scale yet.
  */
 export function groupTotal(g: Group, calFor: (m: Markup) => Calibration | undefined): { total: number | null; uncalibrated: number } {
-  if (g.type === 'count') return { total: g.items.length, uncalibrated: 0 };
+  if (g.type === 'count') return { total: g.items.reduce((s, m) => s + markupCount(m), 0), uncalibrated: 0 };
   if (g.type === 'angle' || g.type === 'note') return { total: null, uncalibrated: 0 };
   let total = 0;
   let counted = 0;
@@ -71,6 +71,20 @@ export function groupTotal(g: Group, calFor: (m: Markup) => Calibration | undefi
   return { total: counted ? total : null, uncalibrated };
 }
 
+const DIMENSION: Partial<Record<MarkupType, number>> = { length: 1, perimeter: 1, area: 2, volume: 3 };
+
+/** A metric quantity (m, m², m³) as a number in the display unit; counts and angles pass through. */
+export function inUnit(metric: number, type: MarkupType, u: DisplayUnit): number {
+  const v = metric * metersTo(1, u) ** (DIMENSION[type] ?? 0);
+  return Number(v.toPrecision(12)); // 100, not 100.00000000000001
+}
+
+/** A count for display: whole when it is whole. */
+export const formatCount = (n: number): string => String(Math.round(n * 100) / 100);
+
+/** The formula in force on a markup or library item; an area share reads as one. */
+export const formulaOf = (m: { formula?: string; factor?: number }): string => m.formula ?? (m.factor !== undefined ? `value * ${m.factor}` : '');
+
 export function valueParts(
   m: Markup,
   cal: Calibration | undefined,
@@ -78,13 +92,13 @@ export function valueParts(
 ): { value: string; unit: string } {
   const base = u === 'ft-in' ? 'ft' : u;
   if (m.type === 'note') return { value: '', unit: '' };
-  if (m.type === 'count') return { value: '1', unit: 'each' };
+  if (m.type === 'count') return { value: String(inUnit(markupCount(m), m.type, u)), unit: 'each' };
   if (m.type === 'angle') return { value: String(markupAngle(m)), unit: 'deg' };
   if (!cal) return { value: '', unit: '' };
-  if (m.type === 'length') return { value: String(markupLength(m, cal.metersPerPt)), unit: base };
-  if (m.type === 'perimeter') return { value: String(markupPerimeter(m, cal.metersPerPt)), unit: base };
-  if (m.type === 'volume') return { value: String(markupVolume(m, cal.metersPerPt)), unit: `${base}3` };
-  return { value: String(markupArea(m, cal.metersPerPt)), unit: `${base}2` };
+  if (m.type === 'length') return { value: String(inUnit(markupLength(m, cal.metersPerPt), m.type, u)), unit: base };
+  if (m.type === 'perimeter') return { value: String(inUnit(markupPerimeter(m, cal.metersPerPt), m.type, u)), unit: base };
+  if (m.type === 'volume') return { value: String(inUnit(markupVolume(m, cal.metersPerPt), m.type, u)), unit: `${base}3` };
+  return { value: String(inUnit(markupArea(m, cal.metersPerPt), m.type, u)), unit: `${base}2` };
 }
 
 /** Formatted single-markup value ('' when the page isn't calibrated). */
@@ -92,7 +106,7 @@ export function formatMarkupValue(m: Markup, cal: Calibration | undefined, u: Di
   if (m.type === 'note') return '';
   if (m.type === 'angle') return `${markupAngle(m).toFixed(1)}°`;
   if (!cal) return '';
-  if (m.type === 'count') return '1';
+  if (m.type === 'count') return formatCount(markupCount(m));
   if (m.type === 'perimeter') return formatLength(markupPerimeter(m, cal.metersPerPt), u);
   if (m.type === 'volume') return formatVolume(markupVolume(m, cal.metersPerPt), u);
   return m.type === 'length'
@@ -103,7 +117,9 @@ export function formatMarkupValue(m: Markup, cal: Calibration | undefined, u: Di
 /** Items + group totals as a matrix, shared by CSV / clipboard / Excel / report. */
 export function buildMatrix(d: TakeoffData): Matrix {
   const cols = d.columns ?? [];
-  const header = ['Label', 'Type', 'Page', 'Value', 'Unit', 'Status', 'Layer', ...cols.map((c) => c.name)];
+  // adjusted quantities show their working: what was measured, and the formula
+  const shown = d.markups.some((m) => formulaOf(m));
+  const header = ['Label', 'Type', 'Page', 'Value', 'Unit', 'Status', 'Layer', ...(shown ? ['Measured', 'Formula'] : []), ...cols.map((c) => c.name)];
   const rows: Matrix = [header];
   const round = (n: number) => Math.round(n * 10000) / 10000;
   for (const m of d.markups) {
@@ -113,7 +129,9 @@ export function buildMatrix(d: TakeoffData): Matrix {
       const out = evaluateFormula(c.formula, { value: numeric ?? 0, count: 1 });
       return out === null ? 'ERR' : round(out);
     });
-    rows.push([m.label, m.type, m.page, value === '' ? '' : Number(value), unit, m.status ?? '', m.layer ?? '', ...extras]);
+    const raw = valueParts(asMeasured(m), resolveCalibration(m, d.calibrations, d.viewports), d.displayUnit).value;
+    const working = shown ? [raw === '' ? '' : Number(raw), formulaOf(m)] : [];
+    rows.push([m.label, m.type, m.page, value === '' ? '' : Number(value), unit, m.status ?? '', m.layer ?? '', ...working, ...extras]);
   }
   const gs = groupsOf(d.markups);
   if (gs.length) {
@@ -124,7 +142,10 @@ export function buildMatrix(d: TakeoffData): Matrix {
       const cal = calFor(g.items[0]);
       // each item at its own scale; a group with any unscaled item has no honest total
       const sum = groupTotal(g, calFor);
-      const total: string | number = sum.total !== null && !sum.uncalibrated ? sum.total : '';
+      const total: string | number = sum.total !== null && !sum.uncalibrated ? inUnit(sum.total, g.type, d.displayUnit) : '';
+      const drawn = groupTotal({ ...g, items: g.items.map(asMeasured) }, calFor).total;
+      const formulas = new Set(g.items.map(formulaOf));
+      const working = shown ? [total === '' || drawn === null ? '' : inUnit(drawn, g.type, d.displayUnit), formulas.size > 1 ? 'mixed' : [...formulas][0]] : [];
       const unit = g.type === 'count' ? 'each' : valueParts(g.items[0], cal, d.displayUnit).unit;
       const confirmed = g.items.filter((m) => m.status === 'confirmed').length;
       const numeric = typeof total === 'number' ? total : null;
@@ -132,7 +153,7 @@ export function buildMatrix(d: TakeoffData): Matrix {
         const out = evaluateFormula(c.formula, { value: numeric ?? 0, count: g.items.length });
         return out === null ? 'ERR' : round(out);
       });
-      rows.push([g.label, g.type, g.items.length, total, unit, confirmed ? `${confirmed}/${g.items.length} confirmed` : '', '', ...extras]);
+      rows.push([g.label, g.type, g.items.length, total, unit, confirmed ? `${confirmed}/${g.items.length} confirmed` : '', '', ...working, ...extras]);
     }
   }
   return rows;

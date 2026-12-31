@@ -5,7 +5,7 @@
 import { state, subscribe, emit } from './state';
 import { initViewer, loadPdf, renderPage, fitWidth, setZoom, stepZoom, zoomToFit, hasDoc, eventToView, viewToPdf } from './viewer';
 import { initSnap } from './snap';
-import { initLayerMenu } from './layermenu';
+import { initRowMenu } from './rowmenu';
 import { initTools, setTool, setStatusHint, showHint } from './tools';
 import { initTable, renderTable } from './table';
 import { renderMarkups } from './render';
@@ -61,7 +61,7 @@ initCompare(canvas, pageEl);
 initPageStrip(document.getElementById('pageStrip')!);
 initLibrary();
 initItemMenu(scrollEl);
-initLayerMenu();
+initRowMenu();
 initColumns();
 initLayers();
 void loadPresets().then((presets) => {

@@ -3,7 +3,7 @@
 // Pure pdf-lib: bytes in, bytes out — works identically in any host.
 
 import { PDFDocument, PDFDict, PDFHexString, PDFName, PDFRef, PDFString, type PDFObject } from 'pdf-lib';
-import type { Calibration, Markup, Pt } from './types.ts';
+import type { Calibration, Markup, MarkupType, Pt } from './types.ts';
 import { markupLength, markupArea, markupPerimeter, markupVolume, markupAngle } from './geometry.ts';
 import { formatLength, formatArea, formatVolume, type DisplayUnit } from './units.ts';
 import { resolveCalibration, type Viewport } from './viewports.ts';
@@ -12,15 +12,25 @@ import { itemTag } from './inventory.ts';
 export const ANNOTATION_AUTHOR = 'pdf2takeoff';
 
 const PRODUCER = 'pdf2takeoff 0.1.0';
-const COLOR_HEX: Record<string, [number, number, number]> = {
-  length: [225 / 255, 29 / 255, 72 / 255],
-  area: [124 / 255, 58 / 255, 237 / 255],
-  count: [2 / 255, 132 / 255, 199 / 255],
-  perimeter: [13 / 255, 148 / 255, 136 / 255],
-  volume: [79 / 255, 70 / 255, 229 / 255],
-  angle: [219 / 255, 39 / 255, 119 / 255],
-  note: [217 / 255, 119 / 255, 6 / 255],
+/** The colour each type is drawn in unless the markup has its own; notes are saved as counts are. */
+const TYPE_COLOR: Record<MarkupType, string> = {
+  length: '#e11d48',
+  area: '#7c3aed',
+  count: '#0284c7',
+  perimeter: '#0d9488',
+  volume: '#4f46e5',
+  angle: '#db2777',
+  note: '#0284c7',
 };
+
+const rgb = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+
+/** The custom colour in a saved annotation's 0-255 RGB, or undefined when it is the type's own. */
+export function customColor(type: MarkupType, saved: ArrayLike<number> | null | undefined): string | undefined {
+  if (!saved || saved.length !== 3) return undefined;
+  const hex = `#${Array.from(saved, (v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
+  return hex === TYPE_COLOR[type] ? undefined : hex;
+}
 
 function pdfDate(): string {
   const d = new Date();
@@ -32,6 +42,7 @@ function contentsFor(m: Markup, calibrations: Map<number, Calibration>, displayU
   const tags = [
     // item attributes first: read.ts strips status and layer from the end, then the item tag
     ...(m.type === 'count' && m.item ? [itemTag(m.item)] : []),
+    ...(m.formula ? [`[formula:${m.formula}]`] : []),
     ...(m.status ? [`[${m.status}]`] : []),
     ...(m.layer ? [`[layer:${m.layer}]`] : []),
   ];
@@ -122,12 +133,14 @@ export async function buildAnnotatedPdf(opts: AnnotateOptions): Promise<Uint8Arr
     annots.push(ref);
   };
 
+  const colorOf = (m: Markup) => rgb(m.color ?? TYPE_COLOR[m.type]);
   const common = (m: Markup) => ({
     Type: PDFName.of('Annot'),
     T: PDFString.of(ANNOTATION_AUTHOR),
     Contents: PDFString.of(contentsFor(m, opts.calibrations, opts.displayUnit, opts.viewports)),
     M: PDFString.of(pdfDate()),
-    C: COLOR_HEX[m.type],
+    C: colorOf(m),
+    IC: colorOf(m),
     CA: 1,
     F: 4, // print
   });
@@ -144,7 +157,6 @@ export async function buildAnnotatedPdf(opts: AnnotateOptions): Promise<Uint8Arr
         Subtype: PDFName.of('Line'),
         Rect: bbox(m.points, 4),
         L: flat,
-        IC: COLOR_HEX.length,
       });
     } else if (m.type === 'length' || m.type === 'angle') {
       addAnnot(pi, {
@@ -152,7 +164,6 @@ export async function buildAnnotatedPdf(opts: AnnotateOptions): Promise<Uint8Arr
         Subtype: PDFName.of('PolyLine'),
         Rect: bbox(m.points, 4),
         Vertices: flat,
-        IC: COLOR_HEX[m.type],
       });
     } else if (m.type === 'area' || m.type === 'perimeter' || m.type === 'volume') {
       addAnnot(pi, {
@@ -160,7 +171,6 @@ export async function buildAnnotatedPdf(opts: AnnotateOptions): Promise<Uint8Arr
         Subtype: PDFName.of('Polygon'),
         Rect: bbox(m.points, 4),
         Vertices: flat,
-        IC: COLOR_HEX[m.type],
       });
     } else {
       // count and note share FreeText; counts always carry ': 1' so the
@@ -172,8 +182,6 @@ export async function buildAnnotatedPdf(opts: AnnotateOptions): Promise<Uint8Arr
         Rect: [x - 14, y - 9, x + 14, y + 9],
         DA: PDFString.of('/Helv 9 Tf 1 g'),
         Q: 1,
-        C: COLOR_HEX.count,
-        IC: COLOR_HEX.count,
       });
     }
   }

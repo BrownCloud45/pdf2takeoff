@@ -14,6 +14,7 @@
 // the card (Esc, another tool) decides nothing: the plain hits go back to
 // unmarked, as scans were before, and the doubtful ones stay flagged.
 
+import { styleFor } from './itemstyle';
 import { state, emit, subscribe, type Markup } from './state';
 import { renderMarkups, scanStyle } from './render';
 import { syncUpsertMarkup, syncDeleteMarkup } from './session';
@@ -177,8 +178,10 @@ function rename(label: string): void {
   const next = label.trim();
   if (!next || next === s.label) return;
   s.label = next;
+  const style = styleFor('count', next); // named after a library item: its colour and formula too
   for (const m of live()) {
     m.label = next;
+    Object.assign(m, style);
     syncUpsertMarkup(m);
   }
   emit();

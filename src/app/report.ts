@@ -6,7 +6,7 @@
 
 import { state, type Markup, type Pt, calibrationFor, calibrationForMarkup, takeoffData } from './state';
 import { getPdfDoc } from './viewer';
-import { COLORS, countNumberFor } from './render';
+import { colorOf, inkOn, countNumberFor } from './render';
 import { buildMatrix, formatMarkupValue } from '../engine/export';
 import { fileStem } from './inputs';
 
@@ -131,7 +131,7 @@ function drawMarkup(
   scale: number,
   m: Markup,
 ): void {
-  const color = COLORS[m.type] ?? '#333';
+  const color = colorOf(m);
   const pts = m.points.map((p) => {
     const [x, y] = vp.convertToViewportPoint(p.x, p.y);
     return { x, y };
@@ -180,7 +180,7 @@ function drawMarkup(
     ctx.font = `700 ${8 * scale}px ui-monospace, SFMono-Regular, Menlo, monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = inkOn(color);
     ctx.fillText(String(countNumberFor(m)), p.x, p.y);
   }
 }

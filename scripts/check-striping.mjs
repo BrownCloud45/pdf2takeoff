@@ -3,8 +3,9 @@
 // holds, how it seeds an existing library, and how the right-click search ranks.
 
 import { STRIPING_ITEMS, MAX_FAVORITES, withStripingItems, searchLibrary, libraryFile, parseLibrary } from '../src/engine/striping.ts';
+import { cleanFormula } from '../src/engine/formula.ts';
 import { SnapIndex } from '../src/engine/snap.ts';
-import { groupsOf, groupTotal } from '../src/engine/export.ts';
+import { buildMatrix, groupsOf, groupTotal } from '../src/engine/export.ts';
 
 let failed = false;
 const check = (label, cond, detail = '') => {
@@ -41,7 +42,7 @@ check('seed: existing items are kept and not repeated', merged.length === STRIPI
 const full = withStripingItems(Array.from({ length: 10 }, (_, i) => ({ type: 'count', label: `Own ${i}`, fav: true })));
 check('seed: favorites stay capped at 15', full.filter((i) => i.fav).length === 15);
 
-const kept = [{ type: 'length', label: 'D.29', fav: true }, { type: 'area', label: 'Half', factor: 0.5 }];
+const kept = [{ type: 'length', label: 'D.29', fav: true }, { type: 'area', label: 'Half', factor: 0.5 }, { type: 'count', label: 'Stop', formula: 'value * 22', color: '#eab308' }];
 check('file: a saved library loads back the same', JSON.stringify(parseLibrary(libraryFile(kept))) === JSON.stringify(kept));
 check('file: other files are refused', parseLibrary('nope') === null && parseLibrary('{}') === null && parseLibrary('null') === null && parseLibrary('{"items":[]}') === null);
 check('file: damaged and repeated items are left out', parseLibrary(JSON.stringify({ items: [null, { type: 'x', label: 'a' }, { type: 'count', label: ' ' }, { type: 'count', label: 'Ok', factor: 9 }, { type: 'count', label: 'ok' }] })).length === 1);
@@ -56,6 +57,21 @@ check('snap: otherwise straight onto the line', at(150, 104) === 'line 150,100',
 check('snap: a line running off the page still counts on it', at(500, 203) === 'line 500,200' && at(203, 197) === 'cross 200,200', at(500, 203));
 check('snap: joints of a curve are not corners', at(401, 299).startsWith('line'), at(401, 299));
 check('snap: nothing in reach', at(50, 50) === 'none' && new SnapIndex([], box).empty);
+
+// formulas: what people type, and the quantity that comes out
+const typed = (s) => { const r = cleanFormula(s); return r.formula ?? 'error'; };
+for (const [s, want] of [['* 1.1', 'value * 1.1'], ['x .5', 'value * 0.5'], ['=Value*2', 'value*2'], ['value x 3', 'value * 3'], ['+ 10', 'value + 10'], ['-5', 'value -5'], ['(value+2)/3', '(value+2)/3'], ['', ''], ['1.1', 'error'], ['50%', 'error'], ['value + ', 'error'], ['value]', 'error'], ['count*2', 'error']])
+  check(`formula: "${s}"`, typed(s) === want, typed(s));
+const ft = { metersPerPt: 0.3048, source: '' };
+const line = (extra) => ({ id: 'l', page: 1, type: 'length', label: 'L', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }], createdAt: 0, ...extra });
+const sheet = (markups, displayUnit = 'ft') => buildMatrix({ markups, calibrations: new Map([[1, ft]]), displayUnit });
+check('export: a 100 ft line exports as 100, not metres', sheet([line()])[1][3] === 100 && sheet([line()])[4][3] === 100, JSON.stringify(sheet([line()])));
+check('export: square feet too', sheet([sq('a')])[1][3] === 100, JSON.stringify(sheet([sq('a')])[1]));
+const adj = sheet([line({ formula: 'value * 1.1 + 5' }), line({ formula: 'value * 1.1 + 5' })]);
+check('formula: applied to each, then summed, with its working', adj[1][3] === 115 && adj[1][7] === 100 && adj[1][8] === 'value * 1.1 + 5' && adj[5][3] === 230 && adj[5][7] === 200, JSON.stringify(adj));
+check('formula: the display unit does not change the quantity', Math.abs(sheet([line({ formula: 'value + 5' })], 'm')[1][3] - 105 * 0.3048) < 1e-3);
+const stops = groupTotal(groupsOf([1, 2].map((i) => ({ id: `${i}`, page: 1, type: 'count', label: 'Stop', formula: 'value * 22', points: [{ x: 0, y: 0 }], createdAt: 0 })))[0], () => undefined);
+check('formula: counts', stops.total === 44, stops.total);
 
 if (failed) process.exit(1);
 console.log('striping checks passed');

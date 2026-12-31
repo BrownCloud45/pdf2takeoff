@@ -88,6 +88,8 @@ export function syncUpsertMarkup(m: Markup): void {
     createdAt: m.createdAt,
     ...(m.depth !== undefined ? { depth: m.depth } : {}),
     ...(m.factor !== undefined ? { factor: m.factor } : {}),
+    ...(m.formula !== undefined ? { formula: m.formula } : {}),
+    ...(m.color !== undefined ? { color: m.color } : {}),
     ...(m.layer !== undefined ? { layer: m.layer } : {}),
     ...(m.status !== undefined ? { status: m.status } : {}),
   };

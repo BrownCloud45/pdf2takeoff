@@ -9,7 +9,7 @@
 // prefers-reduced-motion nothing is created.
 
 import { state, subscribe, type Markup, type Pt } from '../state';
-import { scanStyle, renderMarkups } from '../render';
+import { colorOf, scanStyle, renderMarkups } from '../render';
 import { pdfToView, viewSize } from '../viewer';
 import { DitherLayer, chromeMoment, breath, pointBounds, ease, band, token, reducedMotion, type LivingPoint, type Box } from './dither';
 
@@ -93,7 +93,7 @@ export function initWonder(): void {
     void layer
       .play(
         850,
-        '#7c3aed', // the area colour, on the white sheet
+        colorOf(m),
         (x, y, t) => {
           if (!inside(x, y)) return 0;
           const d = Math.hypot(x - cx, y - cy);

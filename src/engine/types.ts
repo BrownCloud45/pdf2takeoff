@@ -43,6 +43,10 @@ export interface Markup {
   depth?: number;
   /** Area only: the share of the outlined area that counts (0.5 for a 2x2 continental crosswalk). */
   factor?: number;
+  /** Adjusts the measured quantity: `value` is this markup's own quantity in feet (ft², ft³, or 1 for a count). */
+  formula?: string;
+  /** Line colour, "#rrggbb"; absent = the type's own. */
+  color?: string;
   /** Review status: 'check' = needs verification, 'confirmed' = verified. */
   status?: 'check' | 'confirmed';
   /** Layer name; absent = the default layer. */
