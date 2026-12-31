@@ -163,7 +163,7 @@ function addMidpoints(g: SVGGElement, pts: { x: number; y: number }[], color: st
     const side = Math.hypot(b.x - a.x, b.y - a.y);
     if (side < 1) continue;
     const [x, y] = [(a.x + b.x) / 2, (a.y + b.y) / 2];
-    const r = Math.min(2.4, side / 7);
+    const r = Math.min(1.68, side / 10);
     const h = el('g', { class: 'add-vtx', 'data-after': i });
     h.appendChild(el('circle', { cx: x, cy: y, r: Math.min(5.5, side / 4), fill: 'transparent', 'pointer-events': 'all' }));
     h.appendChild(el('circle', { cx: x, cy: y, r: r * 1.35, fill: '#ffffff', stroke: color, 'stroke-width': r * 0.25 }));
