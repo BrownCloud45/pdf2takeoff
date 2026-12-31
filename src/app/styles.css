@@ -592,6 +592,33 @@ select.btn {
   cursor: default;
 }
 
+.rail-snap {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 6px 0 2px;
+  color: var(--text-dim);
+  font: 600 11px var(--font);
+  cursor: pointer;
+}
+
+.rail-snap input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--action);
+  cursor: pointer;
+}
+
+#snapLayer path {
+  fill: none;
+  stroke: #ea580c;
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
 /* the tool's name and key, on hover and on keyboard focus */
 .tool .tip {
   position: absolute;
@@ -659,6 +686,11 @@ select.btn {
 }
 
 /* the wonder layer draws here (between the sheet and the markups) */
+#detailCanvas {
+  position: absolute;
+  pointer-events: none;
+}
+
 #fxCanvas {
   position: absolute;
   inset: 0;
@@ -1299,6 +1331,12 @@ td.empty {
   margin-bottom: 12px;
 }
 
+.calib-row select {
+  flex: none;
+  width: 76px;
+  margin: 0;
+}
+
 .calib-row input[type='text'] {
   flex: 1;
   background: var(--field);
@@ -1672,7 +1710,8 @@ td.empty {
 
 /* ---------- right-click item menu ---------- */
 
-#itemMenu {
+#itemMenu,
+.float-menu {
   position: fixed;
   z-index: 90;
   width: 240px;
@@ -1687,7 +1726,8 @@ td.empty {
   color: var(--text);
 }
 
-#itemMenu.hidden {
+#itemMenu.hidden,
+.float-menu.hidden {
   display: none;
 }
 
@@ -2081,6 +2121,64 @@ table.demo-results td.mono {
   flex-wrap: wrap;
   gap: 6px;
 }
+.lib-actions {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+.lib-actions .btn {
+  padding-inline: 11px;
+  white-space: nowrap;
+}
+.item-form:not([hidden]) {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.item-form label:not([hidden]) {
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.item-form label.tick {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.item-form :is(input:not([type='checkbox']), select) {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--field);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  color: var(--text);
+  font: 400 13px var(--font);
+  padding: 7px 9px;
+}
+.item-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 12px;
+}
+.item-error:empty {
+  display: none;
+}
+.layer-choice {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+}
+.layer-choice:is(:hover, :focus-visible) {
+  background: var(--sel);
+  outline: none;
+}
+.float-menu .lib-add {
+  padding: 0 8px;
+}
 .library > .preset-list {
   max-height: 300px;
   overflow-y: auto;
@@ -2210,7 +2308,8 @@ table.demo-results td.mono {
 
 /* --- custom columns editor --- */
 /* line the library, columns, layers and filter rows up with the headings */
-.library > .lib-add,
+.library > .lib-actions,
+.library > .item-form,
 .library > .preset-list,
 .library > .lib-hint,
 .columns-box,

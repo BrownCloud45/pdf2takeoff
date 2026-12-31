@@ -82,3 +82,33 @@ export function searchLibrary<T extends LibraryItem>(items: readonly T[], query:
     .sort((a, b) => a.r - b.r) // stable: ties keep the library's order
     .map((x) => x.it);
 }
+
+/** The library as a file, to carry to another browser or computer. */
+export function libraryFile(items: readonly LibraryItem[]): string {
+  return JSON.stringify({ striping_library: 1, items: items.map(({ type, label, fav, factor }) => ({ type, label, ...(fav ? { fav } : {}), ...(factor ? { factor } : {}) })) }, null, 1);
+}
+
+const TYPES = new Set<string>(['length', 'area', 'count', 'perimeter', 'volume', 'angle', 'note']);
+
+/** Read a saved library back; null when the text is not one. Damaged and repeated items are left out. */
+export function parseLibrary(text: string): LibraryItem[] | null {
+  let raw: unknown;
+  try {
+    raw = (JSON.parse(text) as { items?: unknown } | null)?.items;
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(raw)) return null;
+  const seen = new Set<string>();
+  const items: LibraryItem[] = [];
+  let favs = 0;
+  for (const r of raw as Partial<LibraryItem>[]) {
+    const label = typeof r?.label === 'string' ? r.label.trim() : '';
+    const key = `${r?.type}|${label.toLowerCase()}`;
+    if (!label || !TYPES.has(r.type as string) || seen.has(key)) continue;
+    seen.add(key);
+    const factor = r.type === 'area' && typeof r.factor === 'number' && r.factor > 0 && r.factor < 1 ? { factor: r.factor } : {};
+    items.push({ type: r.type as MarkupType, label, ...(r.fav && favs++ < MAX_FAVORITES ? { fav: true } : {}), ...factor });
+  }
+  return items.length ? items : null;
+}

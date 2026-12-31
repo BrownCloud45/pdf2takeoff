@@ -2,6 +2,7 @@
 // colour-blend — red appears only in revision A (removed), blue only in
 // revision B (added), dark ink in both (unchanged). The Bluebeam-style overlay.
 
+import { dropPaint } from './viewer';
 import * as pdfjsLib from 'pdfjs-dist';
 import { PDFJS_ASSET_URLS } from './viewer';
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -82,7 +83,8 @@ export async function renderCompare(zoom = 1): Promise<void> {
   if (!a || !b) return;
 
   // raster scale: keep quality sane regardless of zoom (points → px)
-  const rasterScale = Math.min(3, Math.max(1.5, zoom * 2));
+  // and within what a browser will draw, whatever the sheet size
+  const rasterScale = Math.min(3, Math.max(1.5, zoom * 2), Math.sqrt(2.5e7 / (a.pageW * a.pageH)));
   const w = Math.round(a.pageW * rasterScale);
   const h = Math.round(a.pageH * rasterScale);
   const bw = compareState.fit ? w : Math.round(b.pageW * rasterScale);
@@ -90,6 +92,7 @@ export async function renderCompare(zoom = 1): Promise<void> {
 
   const [ra, rb] = await Promise.all([rasterizeTo(a, w, h), rasterizeTo(b, bw, bh)]);
 
+  dropPaint();
   canvas.width = ra.width;
   canvas.height = ra.height;
   const out = new ImageData(ra.width, ra.height);

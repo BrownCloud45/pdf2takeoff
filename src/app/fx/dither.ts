@@ -133,6 +133,9 @@ export function chromeMoment(
   });
 }
 
+/** Largest canvas an effect may use. */
+const MAX_PIXELS = 2.5e7;
+
 export class DitherLayer {
   readonly canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -217,6 +220,14 @@ export class DitherLayer {
     const dpr = Math.min(2, devicePixelRatio || 1);
     const cw = Math.round(w * dpr);
     const ch = Math.round(h * dpr);
+    // zoomed far into a big sheet: more than a browser will draw, so no effects
+    if (cw * ch > MAX_PIXELS) {
+      this.canvas.width = this.canvas.height = 0;
+      const all = [...this.moments];
+      this.moments.clear();
+      for (const m of all) m.done?.();
+      return;
+    }
     if (this.canvas.width !== cw || this.canvas.height !== ch) {
       this.canvas.width = cw;
       this.canvas.height = ch;

@@ -204,6 +204,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/></svg>
           <span class="tip" aria-hidden="true">Pan <kbd>V</kbd></span>
         </button>
+        <label class="rail-snap" title="Snap points to the drawing's line ends, crossings and lines"><input type="checkbox" id="snapToggle" checked />Snap</label>
         <span class="rail-gap" aria-hidden="true"></span>
         <button class="tool" type="button" data-tool="calibrate" aria-label="Calibrate scale (C)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="6.5"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/></svg>
@@ -258,6 +259,7 @@
         <div id="scrollContainer">
           <div id="pageWrap">
             <canvas id="pdfCanvas"></canvas>
+            <canvas id="detailCanvas" width="0" height="0" aria-hidden="true"></canvas>
             <canvas id="fxCanvas" aria-hidden="true"></canvas>
             <svg id="overlay" xmlns="http://www.w3.org/2000/svg">
               <g id="previewLayer"></g>
@@ -442,10 +444,29 @@
         <div class="library">
           <h2>Striping library</h2>
           <p class="lib-hint">Right-click the drawing to search these. Starred items (up to 15) are listed there first.</p>
-          <div class="lib-add">
-            <input type="text" id="presetLabel" placeholder="Label, e.g. D.29" autocomplete="off" aria-label="Preset label" />
-            <button class="btn" id="presetSave" title="Save the current tool + this label as a reusable preset">+ Save</button>
+          <div class="lib-actions">
+            <button class="btn line" type="button" id="itemAddBtn">Add Item</button>
+            <button class="btn line" type="button" id="librarySave" title="Save the library to a file you can load on another computer">Save Library</button>
+            <button class="btn line" type="button" id="libraryLoad" title="Load a library saved with Save Library">Load</button>
+            <input type="file" id="libraryFile" accept=".json,application/json" hidden />
           </div>
+          <form class="item-form" id="itemForm" hidden>
+            <label>Name <input type="text" id="itemName" placeholder="e.g. D.27C" autocomplete="off" /></label>
+            <label>Measured by
+              <select id="itemUnit">
+                <option value="length">LF (length)</option>
+                <option value="count">EA (count)</option>
+                <option value="area">SF (area)</option>
+              </select>
+            </label>
+            <label id="itemShareRow" hidden>Area that counts, % <input type="number" id="itemShare" min="1" max="100" step="1" value="100" /></label>
+            <label class="tick"><input type="checkbox" id="itemFav" /> Favorite</label>
+            <p class="item-error" id="itemError" role="alert"></p>
+            <div class="lib-actions">
+              <button class="btn primary" id="itemSubmit">Add</button>
+              <button class="btn quiet" type="button" id="itemCancel">Close</button>
+            </div>
+          </form>
           <div id="presetList" class="preset-list" aria-label="Saved tool presets"></div>
         </div>
         <details class="columns-box" id="columnsBox">

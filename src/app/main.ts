@@ -3,8 +3,10 @@
 // drop and paste, and calls openFiles / openSample / startDemo here.
 
 import { state, subscribe, emit } from './state';
-import { initViewer, loadPdf, renderPage, fitWidth, setZoom, hasDoc, eventToView, viewToPdf } from './viewer';
-import { initTools, setTool, setStatusHint } from './tools';
+import { initViewer, loadPdf, renderPage, fitWidth, setZoom, stepZoom, zoomToFit, hasDoc, eventToView, viewToPdf } from './viewer';
+import { initSnap } from './snap';
+import { initLayerMenu } from './layermenu';
+import { initTools, setTool, setStatusHint, showHint } from './tools';
 import { initTable, renderTable } from './table';
 import { renderMarkups } from './render';
 import { saveAnnotatedPdf, importMarkups } from './pdfio';
@@ -53,11 +55,13 @@ const fileInput = $('fileInput') as HTMLInputElement;
 
 initViewer(scrollEl, pageEl, canvas, overlay, markupsLayer, previewLayer);
 initTools(overlay);
+initSnap(overlay, showHint);
 initTable();
 initCompare(canvas, pageEl);
 initPageStrip(document.getElementById('pageStrip')!);
 initLibrary();
 initItemMenu(scrollEl);
+initLayerMenu();
 initColumns();
 initLayers();
 void loadPresets().then((presets) => {
@@ -215,11 +219,11 @@ unitSel.addEventListener('change', () => {
   emit();
 });
 
-$('zoomIn').addEventListener('click', () => setZoom(state.zoom * 1.25));
-$('zoomOut').addEventListener('click', () => setZoom(state.zoom / 1.25));
+$('zoomIn').addEventListener('click', () => stepZoom(1));
+$('zoomOut').addEventListener('click', () => stepZoom(-1));
 $('zoomFit').addEventListener('click', () => {
   if (compareState.active && compareState.a) {
-    setZoom((scrollEl.clientWidth - 64) / compareState.a.pageW);
+    setZoom(zoomToFit((scrollEl.clientWidth - 64) / compareState.a.pageW));
   } else {
     fitWidth();
   }
@@ -426,10 +430,10 @@ window.addEventListener('keydown', (e) => {
       break;
     case '+':
     case '=':
-      setZoom(state.zoom * 1.25);
+      stepZoom(1);
       break;
     case '-':
-      setZoom(state.zoom / 1.25);
+      stepZoom(-1);
       break;
     case 'f':
       fitWidth();

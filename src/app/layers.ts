@@ -11,10 +11,14 @@ export function layerOf(m: { layer?: string }): string {
   return m.layer ?? DEFAULT_LAYER;
 }
 
+/** A typed layer name as it can be stored: brackets would end its tag in a saved PDF. */
+export const layerName = (typed: string): string => typed.replace(/[[\]]/g, '').trim();
+
 /** Distinct layers present in the current takeoff, Default first. */
 export function knownLayers(): string[] {
   const set = new Set<string>([DEFAULT_LAYER]);
   for (const m of state.markups) set.add(layerOf(m));
+  set.add(activeLayer); // a new layer is listed before anything is on it
   return [...set];
 }
 
@@ -54,7 +58,7 @@ export function initLayers(): void {
   });
   document.getElementById('layerNewBtn')?.addEventListener('click', () => {
     const input = document.getElementById('layerNewName') as HTMLInputElement;
-    const name = input.value.trim();
+    const name = layerName(input.value);
     if (!name || name === DEFAULT_LAYER) {
       input.classList.add('invalid');
       setTimeout(() => input.classList.remove('invalid'), 600);

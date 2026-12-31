@@ -88,6 +88,7 @@ export function syncUpsertMarkup(m: Markup): void {
     createdAt: m.createdAt,
     ...(m.depth !== undefined ? { depth: m.depth } : {}),
     ...(m.factor !== undefined ? { factor: m.factor } : {}),
+    ...(m.layer !== undefined ? { layer: m.layer } : {}),
     ...(m.status !== undefined ? { status: m.status } : {}),
   };
   d.getMap<Markup>('markups').set(m.id, value);

@@ -34,13 +34,16 @@ let renderSeq = 0;
 let scrollEl: HTMLElement;
 let pageEl: HTMLElement;
 let canvas: HTMLCanvasElement;
+let detailCanvas: HTMLCanvasElement;
 let svg: SVGSVGElement;
 export let markupsLayer: SVGGElement;
 export let previewLayer: SVGGElement;
 
 export let onFirstRender: (() => void) | null = null;
 
-const MIN_ZOOM = 0.05;
+/** Zoom only stops at multiples of this. */
+const ZOOM_STEP = 0.25;
+const MIN_ZOOM = ZOOM_STEP;
 const MAX_ZOOM = 16;
 const MAX_CANVAS_PIXELS = 2.5e7;
 
@@ -58,6 +61,8 @@ export function initViewer(
   svg = overlay;
   markupsLayer = ml;
   previewLayer = pl;
+  detailCanvas = document.getElementById('detailCanvas') as HTMLCanvasElement;
+  bindDetail();
   bindWheel();
   bindPan();
 }
@@ -216,7 +221,7 @@ export async function renderPage(): Promise<void> {
 function fitWidthZoom(): number {
   if (!viewport1) return 1;
   const available = scrollEl.clientWidth - 64;
-  return clampZoom(available / viewport1.width);
+  return zoomToFit(available / viewport1.width);
 }
 
 export function fitWidth(): void {
@@ -225,16 +230,26 @@ export function fitWidth(): void {
   emit();
 }
 
+/** The largest step that still fits. */
+export function zoomToFit(z: number): number {
+  return clampZoom(Math.floor(z / ZOOM_STEP + 1e-6) * ZOOM_STEP);
+}
+
+/** One step in (1) or out (-1). */
+export function stepZoom(by: number): void {
+  setZoom(state.zoom + by * ZOOM_STEP);
+}
+
 export function setZoom(z: number): void {
   state.zoom = clampZoom(z);
   emit();
 }
 
-export function zoomAt(clientX: number, clientY: number, factor: number): void {
+export function zoomAt(clientX: number, clientY: number, steps: number): void {
   const cr = scrollEl.getBoundingClientRect();
   const cx = clientX - cr.left;
   const cy = clientY - cr.top;
-  const z2 = clampZoom(state.zoom * factor);
+  const z2 = clampZoom(state.zoom + steps * ZOOM_STEP);
   if (z2 === state.zoom) return;
   const ratio = z2 / state.zoom;
   const contentX = scrollEl.scrollLeft + cx;
@@ -247,7 +262,7 @@ export function zoomAt(clientX: number, clientY: number, factor: number): void {
 }
 
 function clampZoom(z: number): number {
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(z / ZOOM_STEP) * ZOOM_STEP));
 }
 
 function applyLayoutSize(): void {
@@ -268,35 +283,144 @@ function previewResize(): void {
   applyLayoutSize();
 }
 
+// What the page canvas holds. The whole sheet is drawn at the zoom's own
+// resolution until that would pass MAX_CANVAS_PIXELS (browsers draw nothing on
+// a canvas that is too big); beyond it the page canvas stays at the cap and
+// detailCanvas draws just the part in view, sharp, on top.
+let painted: { doc: PDFDocumentProxy; page: number; w: number; h: number } | null = null;
+let detail: { zoom: number; x0: number; y0: number; x1: number; y1: number } | null = null;
+let capped = false;
+
+/** Forget what is on the canvas: something else (revision compare) is drawing there. */
+export function dropPaint(): void {
+  renderSeq++;
+  renderTask?.cancel();
+  renderTask = null;
+  painted = null;
+  hideDetail();
+}
+
+function hideDetail(): void {
+  detail = null;
+  capped = false;
+  detailCanvas.width = detailCanvas.height = 0;
+}
+
+/** The part of the page in view, in CSS pixels from its corner, `margin` px beyond the edges. */
+function inView(margin: number): { x0: number; y0: number; x1: number; y1: number } {
+  const s = scrollEl.getBoundingClientRect();
+  const p = pageEl.getBoundingClientRect();
+  return {
+    x0: Math.max(0, s.left - p.left - margin),
+    y0: Math.max(0, s.top - p.top - margin),
+    x1: Math.min(p.width, s.right - p.left + margin),
+    y1: Math.min(p.height, s.bottom - p.top + margin),
+  };
+}
+
+/** Draw off screen, so the old picture stays up until the new one is whole. Null when superseded. */
+async function renderOff(page: pdfjsLib.PDFPageProxy, mySeq: number, w: number, h: number, transform: number[]): Promise<HTMLCanvasElement | null> {
+  const off = document.createElement('canvas');
+  off.width = Math.max(1, w);
+  off.height = Math.max(1, h);
+  const ctx = off.getContext('2d');
+  if (!ctx) return null;
+  const task = page.render({ canvas: off, canvasContext: ctx, viewport: page.getViewport({ scale: state.zoom }), transform });
+  renderTask = task;
+  try {
+    await task.promise;
+  } catch (err) {
+    if (!(err instanceof pdfjsLib.RenderingCancelledException)) console.warn('page render failed', err);
+    return null;
+  }
+  if (renderTask === task) renderTask = null;
+  return mySeq === renderSeq ? off : null;
+}
+
+function show(target: HTMLCanvasElement, off: HTMLCanvasElement): void {
+  target.width = off.width;
+  target.height = off.height;
+  target.getContext('2d')?.drawImage(off, 0, 0);
+  off.width = off.height = 0; // give the memory back now
+}
+
 async function paintCanvas(page: pdfjsLib.PDFPageProxy, mySeq: number): Promise<void> {
   const viewport = page.getViewport({ scale: state.zoom });
-  let dpr = Math.min(window.devicePixelRatio || 1, 3);
-  const px = viewport.width * dpr;
-  const py = viewport.height * dpr;
-  if (px * py > MAX_CANVAS_PIXELS) {
-    dpr = Math.max(1, Math.sqrt(MAX_CANVAS_PIXELS / (viewport.width * viewport.height)));
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const k = Math.min(dpr, Math.sqrt(MAX_CANVAS_PIXELS / (viewport.width * viewport.height)));
+  const w = Math.floor(viewport.width * k);
+  const h = Math.floor(viewport.height * k);
+  const sameSheet = painted?.doc === doc && painted?.page === state.pageNum;
+  if (!sameSheet) {
+    // never show one sheet under another's markups
+    painted = null;
+    canvas.width = canvas.height = 1;
+    hideDetail();
   }
-  canvas.width = Math.max(1, Math.floor(viewport.width * dpr));
-  canvas.height = Math.max(1, Math.floor(viewport.height * dpr));
-  applyLayoutSize();
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  try {
-    renderTask = page.render({
-      canvas,
-      canvasContext: ctx,
-      viewport,
-      transform: dpr === 1 ? undefined : [dpr, 0, 0, dpr, 0, 0],
-    });
-    await renderTask.promise;
-  } catch {
-    return; // cancelled or superseded
+  capped = k < dpr;
+
+  const paintSheet = async () => {
+    // at the cap every zoom gives the same picture, give or take rounding
+    if (painted && Math.abs(painted.w - w) <= 2 && Math.abs(painted.h - h) <= 2) return;
+    const off = await renderOff(page, mySeq, w, h, [k, 0, 0, k, 0, 0]);
+    if (!off) return;
+    show(canvas, off);
+    painted = { doc: doc!, page: state.pageNum, w, h };
+  };
+  const paintDetail = async () => {
+    const r = inView(Math.min(400, scrollEl.clientWidth / 4));
+    if (r.x1 <= r.x0 || r.y1 <= r.y0) return;
+    const d = Math.min(dpr, Math.sqrt(MAX_CANVAS_PIXELS / ((r.x1 - r.x0) * (r.y1 - r.y0))));
+    const zoom = state.zoom;
+    const off = await renderOff(page, mySeq, Math.ceil((r.x1 - r.x0) * d), Math.ceil((r.y1 - r.y0) * d), [d, 0, 0, d, -r.x0 * d, -r.y0 * d]);
+    if (!off) return;
+    // placed in fractions of the page, so it stretches with it until redrawn
+    const st = detailCanvas.style;
+    st.left = `${(r.x0 / viewport.width) * 100}%`;
+    st.top = `${(r.y0 / viewport.height) * 100}%`;
+    st.width = `${(off.width / d / viewport.width) * 100}%`;
+    st.height = `${(off.height / d / viewport.height) * 100}%`;
+    show(detailCanvas, off);
+    detail = { zoom, ...r };
+  };
+
+  if (!capped) {
+    await paintSheet();
+    if (mySeq === renderSeq) hideDetail();
+  } else if (sameSheet) {
+    await paintDetail(); // what is being looked at first
+    if (mySeq === renderSeq) await paintSheet();
+  } else {
+    await paintSheet();
+    if (mySeq === renderSeq) await paintDetail();
   }
   if (mySeq === renderSeq && onFirstRender) {
     onFirstRender();
     onFirstRender = null;
   }
-  renderTask = null;
+}
+
+let scrollTimer: number | undefined;
+
+/** Past the cap, moving the sheet brings undrawn parts into view: draw them once it settles. */
+function bindDetail(): void {
+  const check = () => {
+    window.clearTimeout(scrollTimer);
+    scrollTimer = window.setTimeout(() => {
+      if (!capped || !doc) return;
+      const r = inView(0);
+      const d = detail;
+      if (d && d.zoom === state.zoom && r.x0 >= d.x0 && r.y0 >= d.y0 && r.x1 <= d.x1 && r.y1 <= d.y1) return;
+      void renderPage();
+    }, 90);
+  };
+  scrollEl.addEventListener('scroll', check, { passive: true });
+  new ResizeObserver(check).observe(scrollEl);
+}
+
+/** The page's box in PDF space: [x0, y0, x1, y1]. */
+export function pageBox(): number[] | null {
+  return viewport1 ? [...viewport1.viewBox] : null;
 }
 
 export function viewSize(): { w: number; h: number } {
@@ -327,10 +451,13 @@ export function pdfToView(p: { x: number; y: number }): ViewPt {
 
 // --- interaction: wheel zoom, drag pan ---
 
-/** Zoom per wheel unit: one notch (100) is about 28%, or 13% with Shift held. */
-const WHEEL_ZOOM = 0.0025;
+/** One notch of a mouse wheel reports at least this much; trackpads send less, more often. */
+const NOTCH = 50;
+/** Trackpad travel for one step. */
+const TRAVEL = 100;
 
 function bindWheel(): void {
+  let turned = 0; // steps' worth of turning not yet used
   scrollEl.addEventListener(
     'wheel',
     (e) => {
@@ -338,8 +465,15 @@ function bindWheel(): void {
       e.preventDefault();
       // holding Shift makes some browsers report the wheel as sideways
       const delta = e.deltaY || e.deltaX;
-      const factor = Math.exp(-delta * WHEEL_ZOOM * (e.shiftKey ? 0.5 : 1));
-      zoomAt(e.clientX, e.clientY, factor);
+      if (!delta) return;
+      const amount = Math.abs(delta) >= NOTCH ? 1 : Math.abs(delta) / TRAVEL;
+      if (Math.sign(-delta) !== Math.sign(turned)) turned = 0;
+      // one notch is one step; with Shift it takes two
+      turned += Math.sign(-delta) * amount * (e.shiftKey ? 0.5 : 1);
+      const steps = Math.trunc(turned + Math.sign(turned) * 1e-6);
+      if (!steps) return;
+      turned = 0;
+      zoomAt(e.clientX, e.clientY, steps);
     },
     { passive: false },
   );

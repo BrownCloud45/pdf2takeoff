@@ -1,6 +1,5 @@
 // The app's wonder layer, drawn with the shared dither. On the sheet
-// (#fxCanvas, between the drawing and the markups): the living point follows
-// the pointer, focusing on a count marker under it; a drawing develops as it
+// (#fxCanvas, between the drawing and the markups): a drawing develops as it
 // opens; a scan's wave reveals its hits as it passes them; a new area floods
 // in from its middle; hits that need a person keep breathing in amber. Around
 // the sheet, short chrome moments mark state changes: the rail's tool flows
@@ -18,7 +17,6 @@ import { DitherLayer, chromeMoment, breath, pointBounds, ease, band, token, redu
 const INK = '#10243a';
 const HALO = '#2fbfb4';
 const AMBER = '#b8651f';
-const LIVING_TOOLS = new Set(['pan', 'scan', 'count', 'fill']);
 const MAX_BREATHING = 40;
 
 export function initWonder(): void {
@@ -32,55 +30,6 @@ export function initWonder(): void {
     return [v.x * k, v.y * k];
   };
   const onPage = (m: Markup) => m.page === state.pageNum;
-
-  // --- the living point under the pointer ------------------------------------
-  const cursor: LivingPoint = { x: 0, y: 0, R: 46, amp: 0, seed: 1.7, speed: 1 };
-  let tx = 0;
-  let ty = 0;
-  let tR = 46;
-  let tAmp = 0;
-  layer.set('cursor', {
-    colour: HALO,
-    update() {
-      // water, not a reticle: it eases after the pointer and changes size
-      cursor.x += (tx - cursor.x) * 0.14;
-      cursor.y += (ty - cursor.y) * 0.14;
-      cursor.R += (tR - cursor.R) * 0.12;
-      cursor.amp += (tAmp - cursor.amp) * 0.08;
-    },
-    bounds: () => pointBounds(cursor),
-    field: (x, y, now) => breath(x, y, cursor, now),
-  });
-  wrap.addEventListener('pointermove', (e) => {
-    const alive = LIVING_TOOLS.has(state.tool) && !document.body.classList.contains('demo');
-    if (!alive) {
-      tAmp = 0;
-      layer.wake();
-      return;
-    }
-    const r = wrap.getBoundingClientRect();
-    const px = e.clientX - r.left;
-    const py = e.clientY - r.top;
-    let near: [number, number] | null = null;
-    let best = 18;
-    for (const m of state.markups) {
-      if (m.type !== 'count' || !onPage(m)) continue;
-      const [x, y] = at(m.points[0]);
-      const d = Math.hypot(x - px, y - py);
-      if (d < best) {
-        best = d;
-        near = [x, y];
-      }
-    }
-    if (near) [tx, ty, tR] = [near[0], near[1], 20];
-    else [tx, ty, tR] = [px, py, 46];
-    tAmp = state.tool === 'pan' ? 0.22 : 0.32;
-    layer.wake();
-  });
-  wrap.addEventListener('pointerleave', () => {
-    tAmp = 0;
-    layer.wake();
-  });
 
   // --- moments on the sheet ----------------------------------------------------
   const develop = () =>
@@ -283,5 +232,6 @@ export function initWonder(): void {
     }
 
     syncBreathing();
+    layer.wake(); // it stops while the sheet is too big to draw on
   });
 }

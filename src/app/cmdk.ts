@@ -5,7 +5,7 @@
 import { state, emit, type ToolId } from './state';
 import { setTool } from './tools';
 import { groupKey } from './table';
-import { hasDoc, fitWidth, setZoom } from './viewer';
+import { hasDoc, fitWidth, stepZoom } from './viewer';
 import { showView, closeMenus } from './chrome';
 
 interface Command {
@@ -45,8 +45,8 @@ function commands(): Command[] {
       { title: 'Printable report', group: 'Export', run: click('reportBtn') },
       { title: 'Save into the PDF', group: 'Export', run: click('savePdfBtn') },
       { title: 'Fit width', key: 'F', group: 'View', run: fitWidth },
-      { title: 'Zoom in', key: '+', group: 'View', run: () => setZoom(state.zoom * 1.25) },
-      { title: 'Zoom out', key: '−', group: 'View', run: () => setZoom(state.zoom / 1.25) },
+      { title: 'Zoom in', key: '+', group: 'View', run: () => stepZoom(1) },
+      { title: 'Zoom out', key: '−', group: 'View', run: () => stepZoom(-1) },
       { title: 'Show quantities', group: 'Panel', run: () => showView('tabQty') },
       { title: 'Show markups list', group: 'Panel', run: () => showView('tabMarkups') },
       { title: 'Show tool library, columns and layers', group: 'Panel', run: () => showView('tabLibrary') },

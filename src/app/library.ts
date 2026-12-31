@@ -4,7 +4,7 @@
 // globally in IndexedDB, not per file.
 
 import { state, emit, calibrationFor, type ToolPreset } from './state';
-import { MAX_FAVORITES, WIDE_CROSSWALKS, withStripingItems } from '../engine/striping';
+import { MAX_FAVORITES, WIDE_CROSSWALKS, withStripingItems, libraryFile, parseLibrary } from '../engine/striping';
 import { savePresets } from './persistence';
 import { setTool, showHint } from './tools';
 
@@ -47,34 +47,72 @@ let listEl: HTMLElement;
 
 export function initLibrary(): void {
   listEl = document.getElementById('presetList')!;
-  const input = document.getElementById('presetLabel') as HTMLInputElement;
-
-  document.getElementById('presetSave')?.addEventListener('click', () => {
-    const label = input.value.trim();
-    if (!label) {
-      input.classList.add('invalid');
-      setTimeout(() => input.classList.remove('invalid'), 600);
-      return;
-    }
-    if (state.tool === 'pan' || state.tool === 'calibrate' || state.tool === 'scan' || state.tool === 'fill' || state.tool === 'viewport') {
-      showHint('Pick a measuring tool first (L, A, N, P, O or G), then save it with this label');
-      input.classList.add('invalid');
-      setTimeout(() => input.classList.remove('invalid'), 600);
-      return;
-    }
-    if (state.presets.some((p) => p.label.toLowerCase() === label.toLowerCase() && p.type === state.tool)) {
-      input.classList.add('invalid');
-      setTimeout(() => input.classList.remove('invalid'), 600);
-      return;
-    }
-    state.presets.push({ type: state.tool, label });
+  const form = document.getElementById('itemForm') as HTMLFormElement;
+  const field = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+  const name = field<HTMLInputElement>('itemName');
+  const unit = field<HTMLSelectElement>('itemUnit');
+  const share = field<HTMLInputElement>('itemShare');
+  const fav = field<HTMLInputElement>('itemFav');
+  const error = field('itemError');
+  const syncShare = () => (field('itemShareRow').hidden = unit.value !== 'area');
+  const showForm = (on: boolean) => {
+    form.hidden = !on;
+    error.textContent = '';
+    if (on) name.focus();
+  };
+  unit.addEventListener('change', syncShare);
+  field('itemAddBtn').addEventListener('click', () => showForm(form.hidden));
+  field('itemCancel').addEventListener('click', () => showForm(false));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const label = name.value.trim();
+    const type = unit.value as ToolPreset['type'];
+    const percent = type === 'area' ? Number(share.value) : 100;
+    const full = state.presets.filter((p) => p.fav).length >= MAX_FAVORITES;
+    error.textContent = !label
+      ? 'Type a name first.'
+      : state.presets.some((p) => p.type === type && p.label.toLowerCase() === label.toLowerCase())
+        ? `${label} is already in the library.`
+        : !(percent > 0 && percent <= 100)
+          ? 'The share must be between 1 and 100%.'
+          : fav.checked && full
+            ? `Favorites are full (${MAX_FAVORITES}). Unstar one first, or untick Favorite.`
+            : '';
+    if (error.textContent) return;
+    state.presets.push({ type, label, ...(fav.checked ? { fav: true } : {}), ...(percent < 100 ? { factor: Math.round(percent) / 100 } : {}) });
     void savePresets(state.presets);
-    input.value = '';
+    form.reset();
+    syncShare();
+    renderLibrary();
+    listEl.scrollTop = listEl.scrollHeight;
+    emit();
+    showHint(`${label} added to the library`);
+    name.focus(); // ready for the next one
+  });
+
+  field('librarySave').addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([libraryFile(state.presets)], { type: 'application/json' }));
+    a.download = 'striping-library.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    showHint(`Library saved to striping-library.json (${state.presets.length} items)`);
+  });
+  const file = field<HTMLInputElement>('libraryFile');
+  field('libraryLoad').addEventListener('click', () => file.click());
+  file.addEventListener('change', async () => {
+    const f = file.files?.[0];
+    file.value = '';
+    if (!f) return;
+    const items = parseLibrary(await f.text());
+    if (!items) return showHint(`${f.name} is not a saved striping library`);
+    if (!confirm(`Replace the ${state.presets.length} items in this library with the ${items.length} in ${f.name}?`)) return;
+    state.presets = items;
+    state.activePreset = null;
+    void savePresets(items);
     renderLibrary();
     emit();
-  });
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') document.getElementById('presetSave')?.click();
+    showHint(`Library loaded: ${items.length} items`);
   });
 
   listEl.addEventListener('click', (e) => {
@@ -124,7 +162,7 @@ export function renderLibrary(): void {
   if (state.presets.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'preset-empty';
-    empty.textContent = 'Save a tool + label once (e.g. Length “D.29”); click it later to measure pre-labelled.';
+    empty.textContent = 'The library is empty. Add an item, or load a saved library.';
     listEl.appendChild(empty);
     return;
   }

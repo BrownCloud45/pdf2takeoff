@@ -17,6 +17,7 @@ import { ocrPage, ocrCorridor } from './ocr';
 import { findScaleRatio, nearestDimensionValue, roomLabelPoints, wordsFromTextItem } from '../engine/ocr';
 import { scaleVotesFromWords, checkAgainstSheet, doorWidthCheck } from '../engine/scale';
 import { dynamicFill, sheetDoorWidthPx, DOOR_CHECK_MAX_PX } from '../engine/dynamicfill';
+import { snapped, clearSnapMark } from './snap';
 import { renderRaster } from './raster';
 import type { RasterPage } from '../engine/ports';
 import { scanDeps } from './adapters';
@@ -79,6 +80,7 @@ export function initTools(overlay: SVGSVGElement): void {
   svg.addEventListener('pointermove', onPointerMove);
   svg.addEventListener('pointerleave', () => {
     cursor = null;
+    clearSnapMark();
     refreshPreview();
   });
   svg.addEventListener('dblclick', onDoubleClick);
@@ -172,8 +174,9 @@ function onPointerDown(e: PointerEvent): void {
     }
     return;
   }
-  const p = eventToPdf(e);
-  if (!p) return;
+  const at = eventToPdf(e);
+  if (!at) return;
+  const p = snapped(at);
 
   switch (state.tool) {
     case 'calibrate': {
@@ -260,7 +263,7 @@ function beginDrag(m: import('./state').Markup, vtxIdx: number | null, e: Pointe
     const cur = eventToPdf(ev);
     if (!cur) return;
     if (vtxIdx != null && vtxIdx >= 0 && vtxIdx < m.points.length) {
-      m.points[vtxIdx] = cur;
+      m.points[vtxIdx] = snapped(cur, true);
     } else {
       const dx = cur.x - start.x;
       const dy = cur.y - start.y;
@@ -271,6 +274,7 @@ function beginDrag(m: import('./state').Markup, vtxIdx: number | null, e: Pointe
   };
   const up = () => {
     window.removeEventListener('pointermove', move);
+    clearSnapMark();
     renderMarkups();
     emit();
   };
@@ -280,7 +284,8 @@ function beginDrag(m: import('./state').Markup, vtxIdx: number | null, e: Pointe
 
 function onPointerMove(e: PointerEvent): void {
   if (state.tool === 'pan') return;
-  cursor = eventToPdf(e);
+  const at = eventToPdf(e);
+  cursor = at && snapped(at);
   refreshPreview();
 }
 

@@ -16,7 +16,7 @@ import { formatLength, formatArea, formatVolume } from '../engine/units';
 import { exportReport } from './report';
 import { syncUpsertMarkup, syncDeleteMarkup, syncClearMarkups } from './session';
 import { columnValuesFor } from './columns';
-import { isVisibleLayer } from './layers';
+import { isVisibleLayer, layerOf, DEFAULT_LAYER } from './layers';
 import { fileStem } from './inputs';
 import { COLORS, scanStyle } from './render';
 
@@ -205,6 +205,9 @@ function renderTotals(): void {
     const notes: string[] = [];
     if (uncalibrated && total !== null) notes.push(`${uncalibrated} not calibrated`);
     if (pages > 1) notes.push(`${pages} pages`);
+    const layers = [...new Set(g.items.map(layerOf))];
+    if (layers.length > 1) notes.push(`${layers.length} layers`);
+    else if (layers[0] !== DEFAULT_LAYER) notes.push(escapeHtml(layers[0]));
     const sub = toCheck
       ? `<small class="chk">${toCheck} to check${notes.length ? ' · ' + notes.join(' · ') : ''}</small>`
       : notes.length
@@ -218,7 +221,7 @@ function renderTotals(): void {
     row.className = `qrow${focus === key ? ' sel' : ''}`;
     row.dataset.key = key;
     row.setAttribute('aria-pressed', String(state.focusLabel === key));
-    row.title = `Show only ${g.label} on the drawing`;
+    row.title = `Show only ${g.label} on the drawing · right-click to move it to a layer`;
     row.innerHTML =
       `<span class="qrow-dot" style="background:${COLORS[g.type] ?? '#64748b'}"></span>` +
       `<span class="qrow-name"><b>${escapeHtml(g.label)}</b>${sub}</span>` +

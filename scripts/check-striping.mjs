@@ -2,7 +2,8 @@
 // Behavioural check for the striping library (engine/striping.ts): what it
 // holds, how it seeds an existing library, and how the right-click search ranks.
 
-import { STRIPING_ITEMS, MAX_FAVORITES, withStripingItems, searchLibrary } from '../src/engine/striping.ts';
+import { STRIPING_ITEMS, MAX_FAVORITES, withStripingItems, searchLibrary, libraryFile, parseLibrary } from '../src/engine/striping.ts';
+import { SnapIndex } from '../src/engine/snap.ts';
 import { groupsOf, groupTotal } from '../src/engine/export.ts';
 
 let failed = false;
@@ -39,6 +40,22 @@ const merged = withStripingItems(mine);
 check('seed: existing items are kept and not repeated', merged.length === STRIPING_ITEMS.length + 1 && mine.every((m) => merged.includes(m)));
 const full = withStripingItems(Array.from({ length: 10 }, (_, i) => ({ type: 'count', label: `Own ${i}`, fav: true })));
 check('seed: favorites stay capped at 15', full.filter((i) => i.fav).length === 15);
+
+const kept = [{ type: 'length', label: 'D.29', fav: true }, { type: 'area', label: 'Half', factor: 0.5 }];
+check('file: a saved library loads back the same', JSON.stringify(parseLibrary(libraryFile(kept))) === JSON.stringify(kept));
+check('file: other files are refused', parseLibrary('nope') === null && parseLibrary('{}') === null && parseLibrary('null') === null && parseLibrary('{"items":[]}') === null);
+check('file: damaged and repeated items are left out', parseLibrary(JSON.stringify({ items: [null, { type: 'x', label: 'a' }, { type: 'count', label: ' ' }, { type: 'count', label: 'Ok', factor: 9 }, { type: 'count', label: 'ok' }] })).length === 1);
+
+const box = [0, 0, 600, 400];
+const seg = (x1, y1, x2, y2, curve = false) => ({ x1, y1, x2, y2, curve });
+const ix = new SnapIndex([seg(100, 100, 300, 100), seg(200, 20, 200, 350), seg(-5000, 200, 9000, 200), seg(400, 300, 410, 310, true)], box);
+const at = (x, y, r = 6) => { const s = ix.nearest({ x, y }, r); return s ? `${s.kind} ${+s.point.x.toFixed(3)},${+s.point.y.toFixed(3)}` : 'none'; };
+check('snap: a line end', at(103, 102) === 'end 100,100', at(103, 102));
+check('snap: a crossing beats the lines through it', at(203, 103) === 'cross 200,100', at(203, 103));
+check('snap: otherwise straight onto the line', at(150, 104) === 'line 150,100', at(150, 104));
+check('snap: a line running off the page still counts on it', at(500, 203) === 'line 500,200' && at(203, 197) === 'cross 200,200', at(500, 203));
+check('snap: joints of a curve are not corners', at(401, 299).startsWith('line'), at(401, 299));
+check('snap: nothing in reach', at(50, 50) === 'none' && new SnapIndex([], box).empty);
 
 if (failed) process.exit(1);
 console.log('striping checks passed');
