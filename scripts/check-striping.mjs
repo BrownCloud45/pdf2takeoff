@@ -2,7 +2,7 @@
 // Behavioural check for the striping library (engine/striping.ts): what it
 // holds, how it seeds an existing library, and how the right-click search ranks.
 
-import { STRIPING_ITEMS, MAX_FAVORITES, withStripingItems, searchLibrary, libraryFile, parseLibrary } from '../src/engine/striping.ts';
+import { STRIPING_ITEMS, MAX_FAVORITES, withStripingItems, searchLibrary, findItem, libraryFile, parseLibrary } from '../src/engine/striping.ts';
 import { cleanFormula } from '../src/engine/formula.ts';
 import { boxOf, boxTouches } from '../src/engine/select.ts';
 import { SnapIndex } from '../src/engine/snap.ts';
@@ -82,6 +82,9 @@ check('formula: applied to each, then summed, with its working', adj[1][3] === 1
 check('formula: the display unit does not change the quantity', Math.abs(sheet([line({ formula: 'value + 5' })], 'm')[1][3] - 105 * 0.3048) < 1e-3);
 const stops = groupTotal(groupsOf([1, 2].map((i) => ({ id: `${i}`, page: 1, type: 'count', label: 'Stop', formula: 'value * 22', points: [{ x: 0, y: 0 }], createdAt: 0 })))[0], () => undefined);
 check('formula: counts', stops.total === 44, stops.total);
+
+const named = (t, n) => findItem(STRIPING_ITEMS, t, n)?.label;
+check('library: a typed name finds its item, of the same measure only', named('length', 'd29') === 'D.29' && named('area', '24 crosswalk 2X2') === '24" Crosswalk 2x2' && named('area', 'Crosswalk') === undefined && named('count', 'Stop') === 'Stop' && named('area', '--') === undefined);
 
 if (failed) process.exit(1);
 console.log('striping checks passed');

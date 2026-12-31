@@ -23,6 +23,8 @@ import { columnValuesFor } from './columns';
 import { isVisibleLayer, layerOf, DEFAULT_LAYER } from './layers';
 import { fileStem } from './inputs';
 import { colorOf, scanStyle } from './render';
+import { renameMarkup } from './itemstyle';
+import { showHint } from './tools';
 
 let tbody: HTMLElement;
 let totalsEl: HTMLElement;
@@ -79,10 +81,10 @@ export function initTable(): void {
     if (input.dataset.labelFor) {
       const m = state.markups.find((x) => x.id === input.dataset.labelFor);
       if (m) {
-        m.label = input.value.trim() || defaultLabel(m.type);
+        const said = renameMarkup(m, input.value.trim() || defaultLabel(m.type));
         input.value = m.label;
-        syncUpsertMarkup(m);
         emit();
+        if (said) showHint(said);
       }
     }
   });

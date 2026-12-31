@@ -4,6 +4,8 @@
 import { state, type Markup, type ToolPreset } from './state';
 import { COLORS } from './render';
 import { syncUpsertMarkup } from './session';
+import { formulaOf } from '../engine/export';
+import { findItem } from '../engine/striping';
 
 type Style = Pick<Markup, 'color' | 'formula' | 'factor'>;
 
@@ -47,6 +49,30 @@ export function restyle(p: ToolPreset): number {
     syncUpsertMarkup(m);
   }
   return items.length;
+}
+
+/**
+ * Rename one measurement. Named after a library item it becomes that item, with
+ * its colour and formula, or the ones set for that item on this drawing. Any
+ * other name leaves both as they were. Returns what to tell the person.
+ */
+export function renameMarkup(m: Markup, name: string): string {
+  const item = findItem(state.presets, m.type, name);
+  const label = item?.label ?? name;
+  if (label === m.label) return '';
+  const others = state.markups.filter((x) => x !== m && same(x, m.type, label));
+  m.label = label;
+  let mixed = '';
+  if (item) {
+    const from: Style = others.find((x) => x.color || formulaOf(x)) ?? item;
+    setColor(m, from.color ?? '');
+    setFormula(m, from.formula ?? '');
+    if (from.factor !== undefined && m.type === 'area') m.factor = from.factor;
+    const differ = others.filter((x) => formulaOf(x) !== formulaOf(m)).length;
+    if (differ) mixed = ` · ${differ} other ${label} here ${differ === 1 ? 'has' : 'have'} a different formula: right-click it in Quantities to set one for all`;
+  }
+  syncUpsertMarkup(m);
+  return `Renamed to ${label}${formulaOf(m) ? ` · quantity: ${formulaOf(m)}` : ''}${mixed}`;
 }
 
 const SWATCHES: [string, string][] = [

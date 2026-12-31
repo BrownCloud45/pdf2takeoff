@@ -70,6 +70,13 @@ export function withStripingItems(existing: readonly LibraryItem[]): LibraryItem
 /** "D.27B", "d27b" and "Detail 27B" are the same thing to someone typing. */
 const squash = (s: string) => s.toLowerCase().replace(/\bdet(ail)?\b\.?\s*(?=\d)/g, 'd').replace(/[^a-z0-9]/g, '');
 
+/** The item someone means by a name they typed in full: exactly it, else give or take case and punctuation. */
+export function findItem<T extends LibraryItem>(items: readonly T[], type: MarkupType, name: string): T | undefined {
+  const mine = items.filter((p) => p.type === type);
+  const q = squash(name);
+  return mine.find((p) => p.label === name) ?? (q ? mine.find((p) => squash(p.label) === q) : undefined);
+}
+
 /** Items matching what was typed, best first: exact, then number or prefix, then word start, then anywhere. */
 export function searchLibrary<T extends LibraryItem>(items: readonly T[], query: string): T[] {
   const q = squash(query);
