@@ -2081,9 +2081,22 @@ td.empty {
   transition: opacity 0.2s ease;
 }
 
+#overlay:not(.drawing) .markup {
+  cursor: pointer;
+}
+
 /* vertex drag handles on selected markups */
 #overlay:not(.drawing) .markup .vtx {
   cursor: move;
+}
+
+/* the + between two points: adds one */
+.markup .add-vtx {
+  cursor: copy;
+}
+
+#overlay.drawing .markup .add-vtx {
+  display: none;
 }
 
 /* ---------- demo mode ---------- */

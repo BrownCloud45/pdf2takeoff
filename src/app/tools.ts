@@ -40,7 +40,7 @@ export function showHint(text: string): void {
 }
 
 const HINTS: Record<string, string> = {
-  pan: 'Drag to pan (middle button with any tool) · right-drag a box to select several · wheel to zoom',
+  pan: 'Click a measurement to select it, then drag it, its points, or a + to add a point · right-drag a box to select several · drag the sheet to move around',
   calibrate: 'Click two ends of a known dimension to calibrate the scale',
   length: 'Click each vertex of the run · right-click or Enter to finish · Esc cancels',
   area: 'Click each corner of the area · right-click or Enter to finish · Esc cancels',
@@ -148,7 +148,7 @@ export function setTool(tool: typeof state.tool): void {
   pendingCalib = null;
   svg.classList.toggle('drawing', tool !== 'pan');
   svg.style.cursor =
-    tool === 'pan' ? 'grab' : tool === 'count' ? 'copy' : tool === 'scan' ? 'zoom-in' : 'crosshair';
+    tool === 'pan' ? 'default' : tool === 'count' ? 'copy' : tool === 'scan' ? 'zoom-in' : 'crosshair';
   renderPreview(null);
   hint(HINTS[tool] ?? '');
   emit();
@@ -181,8 +181,10 @@ function onPointerDown(e: PointerEvent): void {
       renderMarkups();
       emit();
       if (m.page === state.pageNum) {
+        const plus = e.target.closest('.add-vtx');
         const vtx = e.target.closest('.vtx');
-        beginDrag(m, vtx ? Number(vtx.getAttribute('data-idx')) : null, e);
+        if (plus) beginDrag(m, Number(plus.getAttribute('data-after')) + 1, e, true);
+        else beginDrag(m, vtx ? Number(vtx.getAttribute('data-idx')) : null, e);
       }
     }
     return;
@@ -268,13 +270,23 @@ function onPointerDown(e: PointerEvent): void {
   }
 }
 
-/** Drag the selected markups, or one vertex of `m` when vtxIdx is given. Live value updates. */
-function beginDrag(m: Markup, vtxIdx: number | null, e: PointerEvent): void {
+/**
+ * Drag the selected markups, or one vertex of `m` when vtxIdx is given; `add`
+ * first puts a new vertex there, halfway to the one before. Live value updates.
+ */
+function beginDrag(m: Markup, vtxIdx: number | null, e: PointerEvent, add = false): void {
   const start = eventToPdf(e);
   if (!start) return;
-  const vertex = vtxIdx != null && vtxIdx >= 0 && vtxIdx < m.points.length ? vtxIdx : null;
+  const vertex = vtxIdx != null && vtxIdx >= 0 && vtxIdx < m.points.length + (add ? 1 : 0) ? vtxIdx : null;
   const items = vertex === null ? selectedMarkups() : [m];
   const before = items.map((x) => ({ id: x.id, points: x.points.map((p) => ({ ...p })) }));
+  if (add && vertex !== null) {
+    const a = m.points[vertex - 1];
+    const b = m.points[vertex % m.points.length];
+    m.points.splice(vertex, 0, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    renderMarkups();
+    syncUpsertMarkup(m);
+  }
   let moved = false;
   const move = (ev: PointerEvent) => {
     // a click that wobbles must not shift a measurement
@@ -296,7 +308,7 @@ function beginDrag(m: Markup, vtxIdx: number | null, e: PointerEvent): void {
     window.removeEventListener('pointerup', up);
     window.removeEventListener('pointercancel', up);
     clearSnapMark();
-    if (moved) pushUndo({ points: before });
+    if (moved || add) pushUndo({ points: before });
     else if (state.selection.size > 1) state.selectedId = m.id; // just a click: this one alone
     renderMarkups();
     emit();

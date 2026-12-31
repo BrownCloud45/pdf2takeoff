@@ -16,7 +16,7 @@ interface Command {
 }
 
 const TOOLS: [ToolId, string, string][] = [
-  ['pan', 'Pan', 'V'],
+  ['pan', 'Select', 'V'],
   ['calibrate', 'Set scale', 'C'],
   ['viewport', 'Viewport (a region at another scale)', 'W'],
   ['length', 'Length', 'L'],

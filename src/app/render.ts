@@ -151,6 +151,27 @@ function addVertices(g: SVGGElement, pts: { x: number; y: number }[], color: str
   });
 }
 
+/**
+ * A small + halfway along each side of the one selected markup: press it to add
+ * a point there, and drag to place it. Smaller on short sides, so it never
+ * covers the points at either end.
+ */
+function addMidpoints(g: SVGGElement, pts: { x: number; y: number }[], color: string, closed: boolean): void {
+  for (let i = 0; i < pts.length - (closed ? 0 : 1); i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    const side = Math.hypot(b.x - a.x, b.y - a.y);
+    if (side < 1) continue;
+    const [x, y] = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+    const r = Math.min(2.4, side / 7);
+    const h = el('g', { class: 'add-vtx', 'data-after': i });
+    h.appendChild(el('circle', { cx: x, cy: y, r: Math.min(5.5, side / 4), fill: 'transparent', 'pointer-events': 'all' }));
+    h.appendChild(el('circle', { cx: x, cy: y, r: r * 1.35, fill: '#ffffff', stroke: color, 'stroke-width': r * 0.25 }));
+    h.appendChild(el('path', { d: `M${x - r * 0.8} ${y}h${r * 1.6}M${x} ${y - r * 0.8}v${r * 1.6}`, stroke: color, 'stroke-width': r * 0.4, 'stroke-linecap': 'round' }));
+    g.appendChild(h);
+  }
+}
+
 /** The box around each of several selected markups; anywhere in it drags them all. */
 function selectionFrame(pts: { x: number; y: number }[], type: string): SVGRectElement {
   const pad = type === 'count' || type === 'note' ? 11 : 5;
@@ -276,6 +297,7 @@ function renderMarkup(m: Markup): SVGGElement {
     t.textContent = String(num);
     g.appendChild(t);
   }
+  if (alone && (m.type === 'length' || m.type === 'area' || m.type === 'perimeter' || m.type === 'volume')) addMidpoints(g, pts, color, m.type !== 'length');
   return g;
 }
 

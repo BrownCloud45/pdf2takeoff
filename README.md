@@ -91,6 +91,7 @@ Everything regenerates from this repo with one command per table; see
 - **Tool library**: save a tool + label once (e.g. Length "Skirting", Count "Downlight DL-100"), then click the chip to measure pre-labelled — every placement and scan hit carries the label; presets persist locally across sessions
 - **Mouse**: drag with the middle button to pan with any tool; drag with the right button to select everything the box touches, then drag the selection to move it, copy, paste or delete (while a measurement is under way, right-drag pans instead); right-click to finish a measurement, or to cancel one that has a single point; the wheel zooms in 25% steps, one per notch, or one per two notches with Shift.
 - **Carry on measuring**: click a row in Quantities to measure more of it; the top right of the drawing says what the next click measures.
+- **Select** (`V`): click a measurement to select it; drag it or its points, or press the small + between two points to add one there.
 - **Labels**: tick the Labels box in the tool rail to write each measurement's name and quantity on the sheet; off, they show when you point at one.
 - **Snap**: with the Snap box in the tool rail ticked, points land on the drawing's own line ends, crossings and lines (vector PDFs; a scan has none).
 - **Color, formula and layer by item**: right-click a row in Quantities. A formula adjusts each measurement (`value * 1.1`, `value * 0.5`); `value` is feet, square feet, or 1 per count. Exports list the measured quantity and the formula beside the result. Library items can carry a color and formula too.
@@ -262,7 +263,7 @@ showing where the engine's scan and OCR paths still fall short.
 
 | Key | Action |
 | --- | --- |
-| `V` / `C` / `W` / `L` / `A` / `N` / `P` / `O` / `G` / `T` / `D` / `S` | pan · calibrate · viewport · length · area · count · perimeter · volume · angle · note · fill · scan |
+| `V` / `C` / `W` / `L` / `A` / `N` / `P` / `O` / `G` / `T` / `D` / `S` | select · calibrate · viewport · length · area · count · perimeter · volume · angle · note · fill · scan |
 | `F` | fit width |
 | `+` / `−` | zoom |
 | `←` / `→` | previous / next page |
