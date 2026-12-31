@@ -6,6 +6,7 @@
 // misreads (mm read as m), labels cut at the first ':', saved comment text
 // ignoring viewport scales.
 
+import { parseSavedState, STATE_KEY } from '../src/engine/savedstate.ts';
 import { PDFDocument } from 'pdf-lib';
 import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
@@ -152,6 +153,21 @@ check('viewport value differs from page-scale value', expectedVp !== expectedPag
   }
   const { markups: plain } = await readBack(await buildAnnotatedPdf({ bytes: await basePdf(), markups: all.map(({ color, formula, ...m }) => m), calibrations, displayUnit: 'ft' }));
   check('a default colour reads back as the default', plain.every((m) => !('color' in m) && !('formula' in m)), JSON.stringify(plain));
+}
+
+{
+  // the scales ride in the saved file, and each save replaces the last one's
+  const stateOf = async (b) => parseSavedState((await (await openPdf(b)).getMetadata()).info?.Custom?.[STATE_KEY]);
+  const scales = new Map([[1, { metersPerPt: 0.123456789, source: 'measured 6\' (½ way) — \\ok)' }], [3, { metersPerPt: 2, source: 'preset' }]]);
+  const vp = [{ id: 'v1', page: 1, points: [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 6 }], metersPerPt: 0.5, source: 'viewport 1:20' }];
+  const first = await buildAnnotatedPdf({ bytes: await basePdf(), markups, calibrations: scales, displayUnit: 'ft', viewports: vp, copy: 'c1' });
+  const got = await stateOf(first);
+  check('scales, viewports and copy id round-trip', got?.copy === 'c1' && JSON.stringify([...got.calibrations]) === JSON.stringify([...scales]) && JSON.stringify(got.viewports) === JSON.stringify(vp), JSON.stringify(got));
+  const again = await stateOf(await buildAnnotatedPdf({ bytes: first, markups, calibrations, displayUnit: 'ft', viewports: [], copy: 'c2' }));
+  check('a second save replaces them', again?.copy === 'c2' && again.calibrations.size === 1 && again.viewports.length === 0, JSON.stringify(again));
+  const kept = await stateOf(await buildAnnotatedPdf({ bytes: first, markups, calibrations: new Map(), displayUnit: 'm' }));
+  check('a save that knows no scale keeps the file\'s, as a new copy', kept?.calibrations.size === 2 && kept.copy === undefined, JSON.stringify(kept));
+  check('other files have none', (await stateOf(await basePdf())) === null && parseSavedState('{"scales":[[1,{"metersPerPt":-1}],[2]],"viewports":[null]}').calibrations.size === 0);
 }
 
 console.log('\nround-trip check: all steps passed');

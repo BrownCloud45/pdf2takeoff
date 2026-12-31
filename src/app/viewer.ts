@@ -8,6 +8,7 @@ import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { PDFDocumentProxy, PageViewport, RenderTask } from 'pdfjs-dist';
 import { state, emit } from './state';
 import { vectorize, type VecPage } from '../engine/vector';
+import { parseSavedState, STATE_KEY } from '../engine/savedstate';
 import { parseImagePages, parseScales, PAPER_KEY, SCALE_KEY } from '../engine/inputs';
 import { METERS_PER_PT } from '../engine/units';
 import { layersToHideForFill, type LayerRole } from '../engine/cad-layers';
@@ -86,6 +87,7 @@ export async function loadPdf(bytes: Uint8Array, name: string): Promise<void> {
   state.undo = [];
   state.calibrations.clear();
   state.scaleChecks.clear();
+  state.viewports = [];
   state.focusLabel = null;
   const task = pdfjsLib.getDocument({ data: bytes.slice(), ...PDFJS_ASSET_URLS });
   doc = await task.promise;
@@ -98,6 +100,11 @@ export async function loadPdf(bytes: Uint8Array, name: string): Promise<void> {
   for (const [p, s] of parseScales(custom?.[SCALE_KEY])) {
     state.calibrations.set(p, { metersPerPt: METERS_PER_PT * s.ratio, source: `drawing units (${s.unit}${s.assumed ? ', assumed' : ''}) at 1:${s.ratio}` });
   }
+  // saved from here: the scales it was measured at
+  const saved = parseSavedState(custom?.[STATE_KEY]);
+  state.fileCopy = saved?.copy;
+  for (const [p, cal] of saved?.calibrations ?? []) state.calibrations.set(p, cal);
+  state.viewports = saved?.viewports ?? [];
   state.zoom = fitWidthZoom();
   emit();
 }

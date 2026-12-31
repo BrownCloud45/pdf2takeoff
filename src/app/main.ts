@@ -20,7 +20,7 @@ import { startSession, stopSession, sessionActive, getPeers } from './session';
 import { loadPresets, loadColumns } from './persistence';
 import { initColumns, renderColumns } from './columns';
 import { initLayers, renderLayers } from './layers';
-import { scheduleSave, restoreSession } from './persistence';
+import { scheduleSave, restoreSession, holdSaves, releaseSaves } from './persistence';
 import {
   compareState,
   initCompare,
@@ -93,24 +93,25 @@ async function openBytes(bytes: Uint8Array, name: string, notes: string[] = []):
   stopSession(); // a new drawing starts a fresh channel
   $('loading').classList.remove('hidden');
   try {
+    await holdSaves();
     await loadPdf(bytes, name);
     window.scrollTo(0, 0);
     dropzone.classList.add('hidden');
-    let restored = await importMarkups();
-    let restoreKind = 'pdf';
-    if (!restored) {
-      restored = await restoreSession(bytes);
-      restoreKind = 'session';
-    }
+    // the autosave is never older than the file itself: these exact bytes are
+    // what it was made from, so it wins over the markups inside the PDF
+    const autosaved = await restoreSession(bytes);
+    if (!autosaved) await importMarkups();
+    releaseSaves();
+    const restored = state.markups.length;
     await renderPage();
     renderMarkups();
-    setTool(restored ? 'pan' : 'calibrate');
+    setTool(restored || (autosaved && state.calibrations.size) ? 'pan' : 'calibrate');
     $('toolHint').textContent = [
       restored
-        ? restoreKind === 'pdf'
-          ? `Restored ${restored} markups from this PDF; calibrate the scale to see values`
-          : `Restored your last session: ${restored} measurements, scale included`
-        : 'Calibrate the scale to start measuring (press C)',
+        ? `Restored ${restored} measurement${restored === 1 ? '' : 's'} from ${autosaved ? 'your last session' : 'this PDF'}${state.calibrations.size ? ', scale included' : '; set the scale (C) to see quantities'}`
+        : state.calibrations.size
+          ? 'Scale is set · right-click for an item, or pick a tool to start measuring'
+          : 'Calibrate the scale to start measuring (press C)',
       ...notes,
     ].join(' ');
   } catch (err) {

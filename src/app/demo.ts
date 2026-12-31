@@ -3,6 +3,7 @@
 // then shows the output summary with working export buttons. Not a video:
 // every step is the actual engine running.
 
+import { flushSave } from './persistence';
 import {
   state,
   emit,
@@ -73,6 +74,7 @@ export async function playDemo(): Promise<void> {
   try {
     caption('1/5', 'Opening a real drawing: a 1:100 floor plan. It renders on your machine; nothing uploads.');
     const resp = await fetch('examples/sample-floor-plan.pdf');
+    await flushSave(); // the last change to the drawing the demo replaces
     await loadPdf(new Uint8Array(await resp.arrayBuffer()), 'sample-floor-plan.pdf');
     window.scrollTo(0, 0);
     await renderPage();

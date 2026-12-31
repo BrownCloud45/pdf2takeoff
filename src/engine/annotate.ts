@@ -7,6 +7,7 @@ import type { Calibration, Markup, MarkupType, Pt } from './types.ts';
 import { markupLength, markupArea, markupPerimeter, markupVolume, markupAngle } from './geometry.ts';
 import { formatLength, formatArea, formatVolume, type DisplayUnit } from './units.ts';
 import { resolveCalibration, type Viewport } from './viewports.ts';
+import { existingState, writeSavedState } from './savedstate.ts';
 import { itemTag } from './inventory.ts';
 
 export const ANNOTATION_AUTHOR = 'pdf2takeoff';
@@ -93,6 +94,8 @@ export interface AnnotateOptions {
   calibrations: Map<number, Calibration>;
   displayUnit: DisplayUnit;
   viewports?: Viewport[];
+  /** Id for this saved copy (see savedstate.ts). */
+  copy?: string;
 }
 
 /** Return a copy of the PDF with one standard annotation per markup. */
@@ -100,6 +103,14 @@ export async function buildAnnotatedPdf(opts: AnnotateOptions): Promise<Uint8Arr
   const pdfDoc = await PDFDocument.load(opts.bytes.slice());
   pdfDoc.setProducer(PRODUCER);
   pdfDoc.setModificationDate(new Date());
+
+  // the scales go along; a caller that knows of none keeps what the file had
+  const kept = opts.calibrations.size || opts.viewports ? null : existingState(pdfDoc);
+  writeSavedState(pdfDoc, {
+    copy: opts.copy,
+    calibrations: kept?.calibrations ?? opts.calibrations,
+    viewports: kept?.viewports ?? opts.viewports ?? [],
+  });
 
   const pages = pdfDoc.getPages();
   const { context } = pdfDoc;

@@ -2,7 +2,7 @@
 // bytes; this module just triggers the browser download), and read
 // pdf2takeoff annotations back out when a file is reopened.
 
-import { state, takeoffData } from './state';
+import { state, nextId, takeoffData } from './state';
 import { getPageAnnotations } from './viewer';
 import { buildAnnotatedPdf } from '../engine/annotate';
 import { parseMarkups, type AnnotationLike } from '../engine/read';
@@ -12,7 +12,7 @@ import type { Markup } from '../engine/types';
 
 export async function saveAnnotatedPdf(): Promise<void> {
   if (!state.fileBytes || state.markups.length === 0) return;
-  const bytes = await buildAnnotatedPdf({ bytes: state.fileBytes, ...takeoffData() });
+  const bytes = await buildAnnotatedPdf({ bytes: state.fileBytes, ...takeoffData(), copy: `${nextId('copy')}-${Math.random().toString(36).slice(2)}` });
   const blob = new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);

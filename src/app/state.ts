@@ -35,6 +35,8 @@ export interface UndoStep {
 
 export interface AppState {
   fileName: string;
+  /** The id inside a PDF saved from here (see engine/savedstate.ts); undefined for any other file. */
+  fileCopy: string | undefined;
   fileBytes: Uint8Array | null; // original bytes, kept for save-with-annotations
   pageCount: number;
   pageNum: number; // 1-based
@@ -70,6 +72,7 @@ export interface AppState {
 export const state: AppState = {
   fileName: '',
   fileBytes: null,
+  fileCopy: undefined,
   pageCount: 0,
   pageNum: 1,
   zoom: 1,

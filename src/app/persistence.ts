@@ -11,6 +11,7 @@ const DB_NAME = 'pdf2takeoff-sessions';
 const STORE = 'sessions';
 const PRESET_STORE = 'presets';
 let dbPromise: Promise<IDBDatabase | null> | null = null;
+let opened: IDBDatabase | null = null; // once open, so a save on the way out need not wait
 
 function openDb(): Promise<IDBDatabase | null> {
   if (dbPromise) return dbPromise;
@@ -25,7 +26,7 @@ function openDb(): Promise<IDBDatabase | null> {
           req.result.createObjectStore(PRESET_STORE);
         }
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => resolve((opened = req.result));
       req.onerror = () => resolve(null);
     } catch {
       resolve(null); // private mode / blocked storage
@@ -39,55 +40,95 @@ interface StoredSession {
   calibrations: [number, Calibration][];
   viewports?: Viewport[];
   savedAt: number;
+  /** Which saved copy of the PDF this belongs to. */
+  copy?: string;
+  /** Saved after the file had finished opening, so an empty list means everything was deleted. */
+  complete?: true;
 }
 
 let saveTimer: number | undefined;
+let held = false;
+
+/**
+ * Before opening another file: write what is still waiting, then save nothing
+ * until releaseSaves(). A half-opened file has no measurements yet, and
+ * saving that would wipe the ones about to be restored.
+ */
+export async function holdSaves(): Promise<void> {
+  await flushSave();
+  held = true;
+}
+
+export function releaseSaves(): void {
+  held = false;
+}
+
+/** Write now what the autosave is waiting to. */
+export async function flushSave(): Promise<void> {
+  if (saveTimer === undefined) return;
+  window.clearTimeout(saveTimer);
+  await save();
+}
+
+// closing or leaving the tab must not lose the last change
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') void flushSave();
+});
+for (const leaving of ['beforeunload', 'pagehide']) window.addEventListener(leaving, () => void flushSave());
 
 /** Debounced autosave — call on any state change while a document is open. */
 export function scheduleSave(): void {
-  if (!state.fileBytes) return;
+  if (held || !state.fileBytes) return;
   if (saveTimer) window.clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(() => void save(), 700);
+  saveTimer = window.setTimeout(() => void save(), 300);
 }
 
 async function save(): Promise<void> {
-  const db = await openDb();
+  saveTimer = undefined;
+  const db = opened ?? (await openDb());
   if (!db || !state.fileBytes) return;
   const session: StoredSession = {
     markups: state.markups,
     calibrations: [...state.calibrations],
     viewports: state.viewports,
     savedAt: Date.now(),
+    complete: true,
+    ...(state.fileCopy ? { copy: state.fileCopy } : {}),
   };
   try {
     const tx = db.transaction(STORE, 'readwrite');
     tx.objectStore(STORE).put(session, fileHash(state.fileBytes));
+    tx.commit(); // or a closing tab drops it
   } catch {
     /* storage full or unavailable */
   }
 }
 
-/** Restore a previous session for these exact bytes. Returns markups restored. */
-export async function restoreSession(bytes: Uint8Array): Promise<number> {
+/**
+ * Restore the autosave for these exact bytes. True when there was one, even if
+ * everything in it had been deleted.
+ */
+export async function restoreSession(bytes: Uint8Array): Promise<boolean> {
   const db = await openDb();
-  if (!db) return 0;
+  if (!db) return false;
   return new Promise((resolve) => {
     try {
       const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(fileHash(bytes));
       req.onsuccess = () => {
         const s = req.result as StoredSession | undefined;
-        if (!s || !Array.isArray(s.markups) || s.markups.length === 0) {
-          resolve(0);
+        if (!s || !Array.isArray(s.markups) || (!s.markups.length && !s.complete) || s.copy !== state.fileCopy) {
+          resolve(false);
           return;
         }
         state.markups = s.markups;
-        state.calibrations = new Map(s.calibrations ?? []);
-        state.viewports = Array.isArray(s.viewports) ? s.viewports : [];
-        resolve(s.markups.length);
+        // an autosave from before copies carried their scale may have none
+        if (s.calibrations?.length) state.calibrations = new Map(s.calibrations);
+        if (Array.isArray(s.viewports)) state.viewports = s.viewports;
+        resolve(true);
       };
-      req.onerror = () => resolve(0);
+      req.onerror = () => resolve(false);
     } catch {
-      resolve(0);
+      resolve(false);
     }
   });
 }
