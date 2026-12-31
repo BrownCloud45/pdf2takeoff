@@ -7,6 +7,7 @@ import { getPdfDoc } from './viewer';
 
 let strip: HTMLElement;
 let lastFileKey = '';
+let shownPage = 0; // the page last scrolled to
 const thumbs = new Map<number, string>(); // page -> dataURL
 let queue: number[] = [];
 let running = false;
@@ -34,6 +35,7 @@ function render(): void {
     lastFileKey = fileKey;
     thumbs.clear();
     queue = [];
+    shownPage = 0;
   }
   strip.classList.toggle('hidden', state.pageCount === 0);
   strip.replaceChildren();
@@ -60,7 +62,22 @@ function render(): void {
     strip.appendChild(btn);
     if (!existing && !queue.includes(p)) queue.push(p);
   }
+  // only when the page changes, so scrolling the strip by hand is left alone
+  if (state.pageNum !== shownPage) {
+    shownPage = state.pageNum;
+    showActive();
+  }
   void drain();
+}
+
+/** Bring the current page's thumbnail into view, in the middle, unless it already is. */
+function showActive(): void {
+  const active = strip.querySelector<HTMLElement>('.page-thumb.active');
+  if (!active) return;
+  const view = strip.getBoundingClientRect();
+  const thumb = active.getBoundingClientRect();
+  if (thumb.left >= view.left && thumb.right <= view.right) return;
+  strip.scrollLeft += thumb.left + thumb.width / 2 - (view.left + view.width / 2);
 }
 
 async function drain(): Promise<void> {
