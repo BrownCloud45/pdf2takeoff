@@ -4,6 +4,7 @@
 
 import { state, subscribe, emit } from './state';
 import { initViewer, loadPdf, renderPage, fitWidth, setZoom, stepZoom, zoomToFit, hasDoc, eventToView, viewToPdf } from './viewer';
+import { initSelection } from './selection';
 import { initSnap } from './snap';
 import { initRowMenu } from './rowmenu';
 import { initTools, setTool, setStatusHint, showHint } from './tools';
@@ -56,6 +57,7 @@ const fileInput = $('fileInput') as HTMLInputElement;
 initViewer(scrollEl, pageEl, canvas, overlay, markupsLayer, previewLayer);
 initTools(overlay);
 initSnap(overlay, showHint);
+initSelection(overlay);
 initTable();
 initCompare(canvas, pageEl);
 initPageStrip(document.getElementById('pageStrip')!);

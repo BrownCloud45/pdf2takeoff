@@ -83,6 +83,7 @@ export async function loadPdf(bytes: Uint8Array, name: string): Promise<void> {
   state.pageNum = 1;
   state.markups = [];
   state.selectedId = null;
+  state.undo = [];
   state.calibrations.clear();
   state.scaleChecks.clear();
   state.focusLabel = null;
@@ -491,8 +492,8 @@ function bindPan(): void {
 
   svg.addEventListener('pointerdown', (e) => {
     if (!doc) return;
-    if (e.button === 2) return; // bindRightButton has it
-    const wantPan = e.button === 1 || spaceDown || state.tool === 'pan';
+    if (e.button !== 0) return; // bindButtons has the others
+    const wantPan = spaceDown || state.tool === 'pan';
     if (!wantPan) return;
     // clicking a markup selects/drags it — don't also pan the canvas
     if (state.tool === 'pan' && e.target instanceof Element && e.target.closest('[data-id]')) return;
@@ -520,13 +521,22 @@ function bindPan(): void {
 /** How far (px) the right button may wander and still be a click, not a drag. */
 const CLICK_SLOP = 4;
 
+export interface RightButton {
+  /** A press without a drag. */
+  click(x: number, y: number): void;
+  /** A box was dragged; corners in view space. */
+  box(from: ViewPt, to: ViewPt): void;
+  /** Whether a drag draws a box now; otherwise it pans. */
+  boxes(): boolean;
+}
+
 /**
- * The right button on the drawing: a drag pans, whatever tool is active; a
- * press without a drag calls `onClick`. The browser's own menu is kept away,
- * whether it asks on the press (Mac, Linux) or after the release (Windows,
- * when our own menu may already be under the pointer).
+ * The other mouse buttons on the drawing, whatever tool is active: the middle
+ * one pans; the right one draws a selection box, or clicks. The browser's own
+ * menu is kept away, whether it asks on the press (Mac, Linux) or after the
+ * release (Windows, when our own menu may already be under the pointer).
  */
-export function bindRightButton(onClick: (x: number, y: number) => void): void {
+export function bindButtons(right: RightButton): void {
   let pressed = false; // the last press was the right button, on the drawing
   window.addEventListener(
     'pointerdown',
@@ -542,30 +552,51 @@ export function bindRightButton(onClick: (x: number, y: number) => void): void {
       // the menu key, a long press, or Ctrl+click on a Mac: no drag to wait for
       if (!doc || !scrollEl.contains(e.target as Node)) return;
       e.preventDefault();
-      onClick(e.clientX, e.clientY);
+      right.click(e.clientX, e.clientY);
     },
     true,
   );
+  // or Windows starts its own middle-button scrolling
+  scrollEl.addEventListener('mousedown', (e) => {
+    if (doc && e.button === 1) e.preventDefault();
+  });
   scrollEl.addEventListener('pointerdown', (e) => {
-    if (!doc || e.button !== 2) return;
+    if (!doc || (e.button !== 2 && e.button !== 1)) return;
     scrollEl.setPointerCapture(e.pointerId);
     const from = { x: e.clientX, y: e.clientY, left: scrollEl.scrollLeft, top: scrollEl.scrollTop };
+    const corner = e.button === 2 && right.boxes() ? eventToView(e) : null;
+    const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    rect.setAttribute('class', 'select-box');
     let dragging = false;
     const move = (ev: PointerEvent) => {
       const dx = ev.clientX - from.x;
       const dy = ev.clientY - from.y;
       if (!dragging && Math.hypot(dx, dy) <= CLICK_SLOP) return;
       dragging = true;
-      scrollEl.classList.add('panning');
-      scrollEl.scrollLeft = from.left - dx;
-      scrollEl.scrollTop = from.top - dy;
+      if (!corner) {
+        scrollEl.classList.add('panning');
+        scrollEl.scrollLeft = from.left - dx;
+        scrollEl.scrollTop = from.top - dy;
+        return;
+      }
+      const to = eventToView(ev);
+      if (!to) return;
+      if (!rect.isConnected) svg.append(rect);
+      rect.setAttribute('x', String(Math.min(corner.x, to.x)));
+      rect.setAttribute('y', String(Math.min(corner.y, to.y)));
+      rect.setAttribute('width', String(Math.abs(to.x - corner.x)));
+      rect.setAttribute('height', String(Math.abs(to.y - corner.y)));
     };
     const end = (ev: PointerEvent) => {
       scrollEl.removeEventListener('pointermove', move);
       scrollEl.removeEventListener('pointerup', end);
       scrollEl.removeEventListener('pointercancel', end);
       scrollEl.classList.remove('panning');
-      if (!dragging && ev.type === 'pointerup') onClick(ev.clientX, ev.clientY);
+      rect.remove();
+      if (ev.type !== 'pointerup') return;
+      const to = eventToView(ev);
+      if (dragging && corner && to) right.box(corner, to);
+      else if (!dragging && e.button === 2) right.click(ev.clientX, ev.clientY);
     };
     scrollEl.addEventListener('pointermove', move);
     scrollEl.addEventListener('pointerup', end);

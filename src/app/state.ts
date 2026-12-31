@@ -26,6 +26,13 @@ export interface ScaleCheck {
   message?: string;
 }
 
+/** How to take one action back: markups to remove, to put back, and points to restore. */
+export interface UndoStep {
+  remove?: string[];
+  add?: Markup[];
+  points?: { id: string; points: Pt[] }[];
+}
+
 export interface AppState {
   fileName: string;
   fileBytes: Uint8Array | null; // original bytes, kept for save-with-annotations
@@ -43,9 +50,12 @@ export interface AppState {
   /** The quantity row selected in the panel: its markups stay bright, the rest fade. */
   focusLabel: string | null;
   markups: Markup[];
+  /** Ids of the selected markups. */
+  selection: Set<string>;
+  /** The selected markup when exactly one is; setting it replaces the whole selection. */
   selectedId: string | null;
-  /** last reversible action, so Ctrl+Z can restore a drag before falling back to delete-newest */
-  lastAction: { kind: 'move'; id: string; before: Pt[] } | null;
+  /** What Ctrl+Z takes back, newest last (see selection.ts). */
+  undo: UndoStep[];
   presets: ToolPreset[];
   activePreset: ToolPreset | null;
   columns: CustomColumn[];
@@ -71,8 +81,14 @@ export const state: AppState = {
   scaleChecks: new Map(),
   focusLabel: null,
   markups: [],
-  selectedId: null,
-  lastAction: null,
+  selection: new Set(),
+  get selectedId() {
+    return this.selection.size === 1 ? [...this.selection][0] : null;
+  },
+  set selectedId(id) {
+    this.selection = new Set(id === null ? [] : [id]);
+  },
+  undo: [],
   presets: [],
   activePreset: null,
   columns: [],

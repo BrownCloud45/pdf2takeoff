@@ -54,7 +54,7 @@ function hideCaption(): void {
 
 function addMarkup(m: Markup): void {
   state.markups.push(m);
-  state.lastAction = null;
+  state.undo = [];
   renderMarkups();
   emit();
   document.querySelector('#markupsLayer > g.markup:last-child')?.classList.add('pop');

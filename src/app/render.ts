@@ -100,7 +100,10 @@ export function renderMarkups(): void {
   for (const v of state.viewports.filter((x) => x.page === page)) {
     markupsLayer.appendChild(renderViewport(v));
   }
-  for (const m of state.markups.filter((x) => x.page === page && isVisibleLayer(x))) {
+  const shown = state.markups.filter((x) => x.page === page && isVisibleLayer(x));
+  // several selected: they go on top, or an area over them would take the drag
+  const top = state.selection.size > 1 ? state.selection : new Set<string>();
+  for (const m of [...shown.filter((x) => !top.has(x.id)), ...shown.filter((x) => top.has(x.id))]) {
     markupsLayer.appendChild(renderMarkup(m));
   }
 }
@@ -146,9 +149,19 @@ function addVertices(g: SVGGElement, pts: { x: number; y: number }[], color: str
   });
 }
 
+/** The box around each of several selected markups; anywhere in it drags them all. */
+function selectionFrame(pts: { x: number; y: number }[], type: string): SVGRectElement {
+  const pad = type === 'count' || type === 'note' ? 11 : 5;
+  const xs = pts.map((p) => p.x);
+  const ys = pts.map((p) => p.y);
+  const [x, y] = [Math.min(...xs) - pad, Math.min(...ys) - pad];
+  return el('rect', { class: 'select-frame', x, y, width: Math.max(...xs) + pad - x, height: Math.max(...ys) + pad - y });
+}
+
 function renderMarkup(m: Markup): SVGGElement {
   const color = colorOf(m);
-  const selected = m.id === state.selectedId;
+  const selected = state.selection.has(m.id);
+  const alone = selected && state.selection.size === 1; // vertices are dragged one markup at a time
   const focus = state.focusLabel === `${m.type}|${m.label}`;
   const g = el('g', {
     class: `markup m-${m.type}${selected ? ' selected' : ''}${focus ? ' focus' : ''}${scanStyle.hidden.has(m.id) ? ' fx-pending' : ''}`,
@@ -158,6 +171,8 @@ function renderMarkup(m: Markup): SVGGElement {
   title.textContent = labelText(m);
   g.appendChild(title);
   const pts = m.points.map(pdfToView);
+
+  if (selected && !alone) g.appendChild(selectionFrame(pts, m.type));
 
   if (m.type === 'length') {
     g.appendChild(
@@ -170,7 +185,7 @@ function renderMarkup(m: Markup): SVGGElement {
         'stroke-linejoin': 'round',
       }),
     );
-    addVertices(g, pts, color, selected);
+    addVertices(g, pts, color, alone);
     const mid = pts[Math.max(0, pts.length - 2)] ?? pts[0];
     const end = pts[pts.length - 1] ?? mid;
     // a line too short on screen to carry its label (dozens of proposed wall
@@ -190,7 +205,7 @@ function renderMarkup(m: Markup): SVGGElement {
         ...(m.type === 'volume' ? { 'stroke-dasharray': '6 2' } : {}),
       }),
     );
-    addVertices(g, pts, color, selected);
+    addVertices(g, pts, color, alone);
     addLabel(g, labelText(m), centroid(pts));
   } else if (m.type === 'perimeter') {
     g.appendChild(
@@ -202,7 +217,7 @@ function renderMarkup(m: Markup): SVGGElement {
         'stroke-linejoin': 'round',
       }),
     );
-    addVertices(g, pts, color, selected);
+    addVertices(g, pts, color, alone);
     addLabel(g, labelText(m), centroid(pts));
   } else if (m.type === 'angle') {
     const [v, a, b] = pts;
@@ -212,7 +227,7 @@ function renderMarkup(m: Markup): SVGGElement {
         el('line', { x1: v.x, y1: v.y, x2: ray.x, y2: ray.y, stroke: color, 'stroke-width': selected ? 2.4 : 1.6 }),
       );
     }
-    addVertices(g, pts, color, selected);
+    addVertices(g, pts, color, alone);
     addLabel(g, labelText(m), { x: v.x, y: v.y - 8 });
   } else if (m.type === 'note') {
     const p = pts[0];

@@ -17,7 +17,8 @@ import {
 import { defaultLabel } from '../engine/geometry';
 import { formatLength, formatArea, formatVolume } from '../engine/units';
 import { exportReport } from './report';
-import { syncUpsertMarkup, syncDeleteMarkup, syncClearMarkups } from './session';
+import { pushUndo, removeMarkups } from './selection';
+import { syncUpsertMarkup, syncClearMarkups } from './session';
 import { columnValuesFor } from './columns';
 import { isVisibleLayer, layerOf, DEFAULT_LAYER } from './layers';
 import { fileStem } from './inputs';
@@ -45,9 +46,7 @@ export function initTable(): void {
     const del = target.closest('[data-del]');
     if (del) {
       const id = del.getAttribute('data-del')!;
-      state.markups = state.markups.filter((m) => m.id !== id);
-      if (state.selectedId === id) state.selectedId = null;
-      syncDeleteMarkup(id);
+      removeMarkups(state.markups.filter((m) => m.id === id));
       emit();
       return;
     }
@@ -94,6 +93,7 @@ export function initTable(): void {
   document.getElementById('clearMarkups')?.addEventListener('click', () => {
     if (state.markups.length === 0) return;
     if (!window.confirm(`Remove all ${state.markups.length} measurements in this takeoff?`)) return;
+    pushUndo({ add: state.markups });
     state.markups = [];
     state.selectedId = null;
     syncClearMarkups();
@@ -154,7 +154,7 @@ export function renderTable(): void {
   for (const m of rows) {
     const tr = document.createElement('tr');
     tr.dataset.id = m.id;
-    if (m.id === state.selectedId) tr.classList.add('selected');
+    if (state.selection.has(m.id)) tr.classList.add('selected');
     const { value } = valueParts(m, calibrationForMarkup(m), state.displayUnit);
     const typeIcon =
       m.type === 'length' ? '📏' : m.type === 'area' ? '⬡' : m.type === 'count' ? '🔢'

@@ -17,6 +17,7 @@ import { ocrPage, ocrCorridor } from './ocr';
 import { findScaleRatio, nearestDimensionValue, roomLabelPoints, wordsFromTextItem } from '../engine/ocr';
 import { scaleVotesFromWords, checkAgainstSheet, doorWidthCheck } from '../engine/scale';
 import { dynamicFill, sheetDoorWidthPx, DOOR_CHECK_MAX_PX } from '../engine/dynamicfill';
+import { copiedCount, copySelected, deleteSelected, paste, pushUndo, selectedMarkups, undo } from './selection';
 import { styleFor } from './itemstyle';
 import { snapped, clearSnapMark } from './snap';
 import { renderRaster } from './raster';
@@ -39,7 +40,7 @@ export function showHint(text: string): void {
 }
 
 const HINTS: Record<string, string> = {
-  pan: 'Drag to pan (right-drag with any tool) · wheel to zoom (Shift: slower) · click a markup to select it',
+  pan: 'Drag to pan (middle button with any tool) · right-drag a box to select several · wheel to zoom',
   calibrate: 'Click two ends of a known dimension to calibrate the scale',
   length: 'Click each vertex of the run · right-click or Enter to finish · Esc cancels',
   area: 'Click each corner of the area · right-click or Enter to finish · Esc cancels',
@@ -164,8 +165,16 @@ function onPointerDown(e: PointerEvent): void {
     const g = e.target.closest('[data-id]')!;
     const id = g.getAttribute('data-id')!;
     const m = state.markups.find((x) => x.id === id);
+    if (m && e.shiftKey) {
+      // Shift+click adds one to the selection, or takes it out
+      if (!state.selection.delete(id)) state.selection.add(id);
+      emit();
+      return;
+    }
     if (m) {
-      state.selectedId = id;
+      // pressing on one of several keeps them all, to be dragged together
+      const together = state.selection.size > 1 && state.selection.has(id);
+      if (!together) state.selectedId = id;
       renderMarkups();
       emit();
       if (m.page === state.pageNum) {
@@ -217,7 +226,7 @@ function onPointerDown(e: PointerEvent): void {
         createdAt: Date.now(),
       };
       state.markups.push(m);
-      state.lastAction = null;
+      pushUndo({ remove: [m.id] });
       syncUpsertMarkup(m);
       renderMarkups();
       emit();
@@ -235,7 +244,7 @@ function onPointerDown(e: PointerEvent): void {
         createdAt: Date.now(),
       };
       state.markups.push(note);
-      state.lastAction = null;
+      pushUndo({ remove: [note.id] });
       syncUpsertMarkup(note);
       renderMarkups();
       emit();
@@ -256,33 +265,42 @@ function onPointerDown(e: PointerEvent): void {
   }
 }
 
-/** Drag a whole markup, or one vertex when vtxIdx is given. Live value updates. */
-function beginDrag(m: import('./state').Markup, vtxIdx: number | null, e: PointerEvent): void {
+/** Drag the selected markups, or one vertex of `m` when vtxIdx is given. Live value updates. */
+function beginDrag(m: Markup, vtxIdx: number | null, e: PointerEvent): void {
   const start = eventToPdf(e);
   if (!start) return;
-  const before = m.points.map((p) => ({ ...p }));
-  state.lastAction = { kind: 'move', id: m.id, before };
+  const vertex = vtxIdx != null && vtxIdx >= 0 && vtxIdx < m.points.length ? vtxIdx : null;
+  const items = vertex === null ? selectedMarkups() : [m];
+  const before = items.map((x) => ({ id: x.id, points: x.points.map((p) => ({ ...p })) }));
+  let moved = false;
   const move = (ev: PointerEvent) => {
+    // a click that wobbles must not shift a measurement
+    if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 3) return;
     const cur = eventToPdf(ev);
     if (!cur) return;
-    if (vtxIdx != null && vtxIdx >= 0 && vtxIdx < m.points.length) {
-      m.points[vtxIdx] = snapped(cur, true);
-    } else {
+    moved = true;
+    if (vertex !== null) m.points[vertex] = snapped(cur, true);
+    else {
       const dx = cur.x - start.x;
       const dy = cur.y - start.y;
-      m.points = before.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+      items.forEach((x, i) => (x.points = before[i].points.map((p) => ({ x: p.x + dx, y: p.y + dy }))));
     }
     renderMarkups();
-    syncUpsertMarkup(m);
+    items.forEach(syncUpsertMarkup);
   };
   const up = () => {
     window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
     clearSnapMark();
+    if (moved) pushUndo({ points: before });
+    else if (state.selection.size > 1) state.selectedId = m.id; // just a click: this one alone
     renderMarkups();
     emit();
   };
   window.addEventListener('pointermove', move);
-  window.addEventListener('pointerup', up, { once: true });
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
 }
 
 function onPointerMove(e: PointerEvent): void {
@@ -353,7 +371,7 @@ async function runFill(p: Pt): Promise<void> {
       createdAt: Date.now(),
     };
     state.markups.push(m);
-    state.lastAction = null;
+    pushUndo({ remove: [m.id] });
     syncUpsertMarkup(m);
     setTool('pan');
     renderMarkups();
@@ -423,7 +441,7 @@ async function runScan(p: Pt): Promise<void> {
       example = scanned.id; // the one that was clicked gets the halo
     }
   }
-  state.lastAction = null;
+  pushUndo({ remove: added.map((m) => m.id) });
   setTool('pan');
   openScanReview(added, doubtful, ms, example);
   renderMarkups();
@@ -476,6 +494,9 @@ export function endDraft(): boolean {
   return true;
 }
 
+/** A measurement is under way: right-drag pans and pasting waits. */
+export const isDrawing = (): boolean => draft.length > 0 || calibFirst !== null;
+
 /** What the next measurement of a type will be called. */
 const nextLabel = (type: Markup['type']): string => (state.activePreset?.type === type ? state.activePreset.label : defaultLabel(type));
 
@@ -492,8 +513,9 @@ function pushDraftMarkup(type: 'length' | 'area' | 'perimeter' | 'volume' | 'ang
     ...styleFor(type, label),
     ...(getActiveLayer() !== DEFAULT_LAYER ? { layer: getActiveLayer() } : {}),
   });
-  state.lastAction = null;
-  syncUpsertMarkup(state.markups[state.markups.length - 1]);
+  const made = state.markups[state.markups.length - 1];
+  pushUndo({ remove: [made.id] });
+  syncUpsertMarkup(made);
 }
 
 function refreshPreview(): void {
@@ -874,7 +896,7 @@ function onKeyDown(e: KeyboardEvent): void {
       calibFirst = null;
       renderPreview(null);
       hint(HINTS[state.tool]);
-    } else if (state.selectedId) {
+    } else if (state.selection.size) {
       state.selectedId = null;
       renderMarkups();
       emit();
@@ -892,13 +914,18 @@ function onKeyDown(e: KeyboardEvent): void {
       return; // don't delete a selected markup while drawing
     }
   }
-  if ((k === 'delete' || k === 'backspace') && state.selectedId) {
-    const deleted = state.selectedId;
-    state.markups = state.markups.filter((m) => m.id !== state.selectedId);
-    state.selectedId = null;
-    if (deleted) syncDeleteMarkup(deleted);
-    renderMarkups();
-    emit();
+  if ((k === 'delete' || k === 'backspace') && state.selection.size) {
+    deleteSelected();
+    return;
+  }
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && (k === 'c' || k === 'v')) {
+    if (compareState.active) return;
+    // text selected on the page is what they mean to copy
+    if (k === 'c' && (!selectedMarkups().length || window.getSelection()?.toString())) return;
+    if (k === 'v' && !copiedCount()) return;
+    e.preventDefault();
+    if (k === 'c') copySelected();
+    else paste();
     return;
   }
   if ((e.metaKey || e.ctrlKey) && k === 'z') {
@@ -906,21 +933,14 @@ function onKeyDown(e: KeyboardEvent): void {
     if (draft.length) {
       draft.pop();
       refreshPreview();
-    } else if (state.lastAction?.kind === 'move') {
-      const moved = state.markups.find((x) => x.id === state.lastAction!.id);
-      if (moved) {
-        moved.points = state.lastAction.before;
-        state.lastAction = null;
-        syncUpsertMarkup(moved);
-        renderMarkups();
-        emit();
-        return;
-      }
+      return;
     }
+    if (undo()) return;
+    // measurements from an earlier session: newest first
     if (state.markups.length) {
       const newest = state.markups.reduce((a, b) => (a.createdAt > b.createdAt ? a : b));
       state.markups = state.markups.filter((m) => m.id !== newest.id);
-      if (state.selectedId === newest.id) state.selectedId = null;
+      state.selection.delete(newest.id);
       syncDeleteMarkup(newest.id);
       renderMarkups();
       emit();

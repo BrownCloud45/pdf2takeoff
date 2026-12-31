@@ -3,10 +3,11 @@
 // label, so the next click measures or counts it.
 
 import { state } from './state';
-import { bindRightButton } from './viewer';
+import { bindButtons, eventToView, viewToPdf } from './viewer';
+import { copiedCount, copySelected, deleteSelected, paste, selectBox, selectedMarkups } from './selection';
 import { compareState } from './compare';
 import { activatePreset, toggleFavorite, typeIcon } from './library';
-import { endDraft } from './tools';
+import { endDraft, isDrawing } from './tools';
 import { colorOf } from './render';
 import { closeMenus } from './chrome';
 import { MAX_FAVORITES, searchLibrary } from '../engine/striping';
@@ -16,6 +17,7 @@ let menu: HTMLElement;
 let input: HTMLInputElement;
 let listEl: HTMLElement;
 let headEl: HTMLElement;
+let actionsEl: HTMLElement;
 let shown: ToolPreset[] = [];
 let active = 0;
 let at = { x: 0, y: 0 };
@@ -75,6 +77,27 @@ function render(): void {
   mark();
 }
 
+/** What can be done with the selection and with what was copied, above the search. */
+function renderActions(): void {
+  const picked = selectedMarkups().length;
+  const action = (text: string, run: () => void) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn';
+    b.textContent = text;
+    b.addEventListener('click', () => {
+      close();
+      run();
+    });
+    return b;
+  };
+  const spot = eventToView({ clientX: at.x, clientY: at.y });
+  actionsEl.replaceChildren(
+    ...(picked ? [action(`Copy ${picked}`, copySelected), action(`Delete ${picked}`, deleteSelected)] : []),
+    ...(copiedCount() ? [action(`Paste ${copiedCount()} here`, () => paste(spot && viewToPdf(spot)))] : []),
+  );
+}
+
 /** Keep the whole menu on screen, also when the results are taller than the favorites. */
 function place(): void {
   const { width, height } = menu.getBoundingClientRect();
@@ -103,6 +126,7 @@ function open(x: number, y: number): void {
   active = 0;
   at = { x, y };
   menu.classList.remove('hidden');
+  renderActions();
   render();
   input.focus();
 }
@@ -119,17 +143,23 @@ export function initItemMenu(surface: HTMLElement): void {
   menu.setAttribute('role', 'dialog');
   menu.setAttribute('aria-label', 'Choose a striping item');
   menu.innerHTML = `
+    <div class="item-actions"></div>
     <input type="text" role="combobox" aria-expanded="true" aria-controls="itemList" aria-autocomplete="list" aria-label="Search striping items" placeholder="Search striping items" autocomplete="off" spellcheck="false" />
     <div class="item-head" aria-live="polite"></div>
     <div class="item-list" id="itemList" role="listbox" aria-label="Striping items"></div>`;
   document.body.append(menu);
   input = menu.querySelector('input')!;
+  actionsEl = menu.querySelector('.item-actions')!;
   headEl = menu.querySelector('.item-head')!;
   listEl = menu.querySelector('.item-list')!;
 
-  bindRightButton((x, y) => {
-    if (compareState.active || endDraft()) return;
-    open(x, y);
+  bindButtons({
+    click(x, y) {
+      if (compareState.active || endDraft()) return;
+      open(x, y);
+    },
+    box: selectBox,
+    boxes: () => !compareState.active && !isDrawing() && !document.body.classList.contains('demo'),
   });
 
   input.addEventListener('input', () => {

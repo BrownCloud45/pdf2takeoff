@@ -1753,6 +1753,40 @@ td.empty {
   font: 400 14px var(--font);
 }
 
+.item-actions:not(:empty) {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.item-actions .btn {
+  padding: 5px 9px;
+  font-size: 12.5px;
+}
+
+.select-box,
+.select-frame {
+  fill: rgb(37 99 235 / 0.08);
+  stroke: #2563eb;
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+
+.select-box {
+  pointer-events: none;
+}
+
+.select-frame {
+  stroke-dasharray: 4 3;
+}
+
+#overlay:not(.drawing) .select-frame {
+  cursor: move;
+}
+
 .item-head {
   flex: none;
   padding: 7px 12px 3px;

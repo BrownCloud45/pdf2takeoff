@@ -89,7 +89,7 @@ Everything regenerates from this repo with one command per table; see
 - **Notes**: pin a note anywhere (T); round-trips through the PDF
 - **Layers**: place per trade and hide layers while measuring the next; layer names ride inside the PDF
 - **Tool library**: save a tool + label once (e.g. Length "Skirting", Count "Downlight DL-100"), then click the chip to measure pre-labelled — every placement and scan hit carries the label; presets persist locally across sessions
-- **Mouse**: drag with the right button to pan with any tool; right-click to finish a measurement, or to cancel one that has a single point; the wheel zooms in 25% steps, one per notch, or one per two notches with Shift.
+- **Mouse**: drag with the middle button to pan with any tool; drag with the right button to select everything the box touches, then drag the selection to move it, copy, paste or delete (while a measurement is under way, right-drag pans instead); right-click to finish a measurement, or to cancel one that has a single point; the wheel zooms in 25% steps, one per notch, or one per two notches with Shift.
 - **Snap**: with the Snap box in the tool rail ticked, points land on the drawing's own line ends, crossings and lines (vector PDFs; a scan has none).
 - **Color, formula and layer by item**: right-click a row in Quantities. A formula adjusts each measurement (`value * 1.1`, `value * 0.5`); `value` is feet, square feet, or 1 per count. Exports list the measured quantity and the formula beside the result. Library items can carry a color and formula too.
 - **Striping library**: with nothing being measured, right-click the drawing for a search box over pavement striping items (D.1, D.29, Stop Ahead, Type IV, …) with up to 15 starred favorites under it; choosing one measures or counts under that label. 24" crosswalks are outlined and total in square feet; the 2x2 item counts 50% of the outline. Add, delete and star items in the Library tab; Save Library writes a file that Load brings back on another computer. Units default to feet.
@@ -265,8 +265,10 @@ showing where the engine's scan and OCR paths still fall short.
 | `←` / `→` | previous / next page |
 | Double-click or `Enter` | finish a measurement |
 | `Backspace` | remove last vertex while drawing |
-| `Delete` | remove selected markup |
-| `Ctrl/Cmd+Z` | undo last measurement |
+| `Delete` | remove the selected markups |
+| `Shift`+click | add a markup to the selection, or take it out |
+| `Ctrl/Cmd+C` / `Ctrl/Cmd+V` | copy the selected markups / paste at the pointer, on any page |
+| `Ctrl/Cmd+Z` | undo: placed, moved, pasted or deleted markups |
 | `Esc` | cancel / deselect |
 
 ## Roadmap

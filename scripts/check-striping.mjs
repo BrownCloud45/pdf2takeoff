@@ -4,6 +4,7 @@
 
 import { STRIPING_ITEMS, MAX_FAVORITES, withStripingItems, searchLibrary, libraryFile, parseLibrary } from '../src/engine/striping.ts';
 import { cleanFormula } from '../src/engine/formula.ts';
+import { boxOf, boxTouches } from '../src/engine/select.ts';
 import { SnapIndex } from '../src/engine/snap.ts';
 import { buildMatrix, groupsOf, groupTotal } from '../src/engine/export.ts';
 
@@ -57,6 +58,15 @@ check('snap: otherwise straight onto the line', at(150, 104) === 'line 150,100',
 check('snap: a line running off the page still counts on it', at(500, 203) === 'line 500,200' && at(203, 197) === 'cross 200,200', at(500, 203));
 check('snap: joints of a curve are not corners', at(401, 299).startsWith('line'), at(401, 299));
 check('snap: nothing in reach', at(50, 50) === 'none' && new SnapIndex([], box).empty);
+
+const P = (...c) => c.map(([x, y]) => ({ x, y }));
+const bx = boxOf({ x: 50, y: 40 }, { x: 20, y: 10 });
+check('box: a line passing through, no end inside', boxTouches(bx, 'length', P([0, 25], [100, 25])));
+check('box: a line that misses', !boxTouches(bx, 'length', P([0, 0], [100, 5])) && !boxTouches(bx, 'length', P([0, 25], [15, 25])));
+check('box: a line that clips it', boxTouches(bx, 'length', P([0, 60], [70, 0])));
+check('box: inside an area leaves the area', !boxTouches(bx, 'area', P([0, 0], [100, 0], [100, 100], [0, 100])));
+check('box: an area by its closing edge', boxTouches(bx, 'area', P([30, 200], [200, 200], [200, -50], [30, -50])));
+check('box: a count marker by its rim', boxTouches(bx, 'count', P([55, 25])) && !boxTouches(bx, 'count', P([60, 25])));
 
 // formulas: what people type, and the quantity that comes out
 const typed = (s) => { const r = cleanFormula(s); return r.formula ?? 'error'; };
