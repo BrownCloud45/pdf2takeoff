@@ -80,10 +80,16 @@ export function initTable(): void {
       const m = state.markups.find((x) => x.id === input.dataset.labelFor);
       if (m) {
         m.label = input.value.trim() || defaultLabel(m.type);
+        input.value = m.label;
         syncUpsertMarkup(m);
         emit();
       }
     }
+  });
+
+  tbody.addEventListener('keydown', (e) => {
+    const input = e.target as HTMLInputElement;
+    if (e.key === 'Enter' && input.dataset.labelFor) input.blur(); // saves it, through change
   });
 
   document.getElementById('exportCsvBtn')?.addEventListener('click', exportCsv);
@@ -139,9 +145,20 @@ function filteredMarkups() {
   return rows;
 }
 
+/**
+ * Rows already on screen, with the HTML each was made from. A row that has not
+ * changed is left in place: rebuilding it would take the cursor out of a name
+ * being typed, or lose the click that ended the typing.
+ */
+const shownRows = new Map<string, { tr: HTMLTableRowElement; html: string }>();
+
 export function renderTable(): void {
-  tbody.replaceChildren();
   const rows = filteredMarkups();
+  const wanted = new Set(rows.map((m) => m.id));
+  for (const id of shownRows.keys()) if (!wanted.has(id)) shownRows.delete(id);
+  const keep = new Set<Element>([...shownRows.values()].map((r) => r.tr));
+  for (const el of [...tbody.children]) if (!keep.has(el)) el.remove();
+  let next = tbody.firstElementChild;
   if (state.markups.length === 0) {
     const tr = document.createElement('tr');
     tr.innerHTML = `<td colspan="6" class="empty">No measurements yet; calibrate the scale, then use the Length, Area and Count tools.</td>`;
@@ -152,21 +169,30 @@ export function renderTable(): void {
     tbody.appendChild(tr);
   }
   for (const m of rows) {
-    const tr = document.createElement('tr');
-    tr.dataset.id = m.id;
-    if (state.selection.has(m.id)) tr.classList.add('selected');
     const { value } = valueParts(m, calibrationForMarkup(m), state.displayUnit);
     const typeIcon =
       m.type === 'length' ? '📏' : m.type === 'area' ? '⬡' : m.type === 'count' ? '🔢'
       : m.type === 'perimeter' ? '↻' : m.type === 'volume' ? '◨' : m.type === 'note' ? '💬' : '∠';
-    tr.innerHTML = `
+    const html = `
       <td class="cell-label"><input data-label-for="${m.id}" value="${escapeAttr(m.label)}" title="Rename" /></td>
       <td class="cell-type"><span class="tag tag-${m.type}" title="${m.type}">${typeIcon} <span class="tag-word">${m.type}</span></span></td>
       <td class="cell-num">p${m.page}</td>
       <td class="cell-measure">${value ? `${escapeHtml(formatMarkupValue(m, calibrationForMarkup(m), state.displayUnit))}` : '<span class="warn">not calibrated</span>'}</td>
       <td class="cell-status"><button data-status-for="${m.id}" class="status-btn st-${m.status ?? 'none'}" title="${m.status === 'check' ? 'Needs checking — click to confirm' : m.status === 'confirmed' ? 'Confirmed — click to clear' : 'Click to mark for checking'}">${m.status === 'check' ? '⚑' : m.status === 'confirmed' ? '✓' : '○'}</button></td>
       <td class="cell-del"><button data-del="${m.id}" title="Delete">✕</button></td>`;
-    tbody.appendChild(tr);
+    let shown = shownRows.get(m.id);
+    if (!shown) {
+      shown = { tr: document.createElement('tr'), html: '' };
+      shown.tr.dataset.id = m.id;
+      shownRows.set(m.id, shown);
+    }
+    if (shown.html !== html) {
+      shown.tr.innerHTML = html;
+      shown.html = html;
+    }
+    shown.tr.classList.toggle('selected', state.selection.has(m.id));
+    if (shown.tr === next) next = next.nextElementSibling;
+    else tbody.insertBefore(shown.tr, next);
   }
   renderTotals();
 }
