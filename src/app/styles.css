@@ -2,7 +2,17 @@
    for work, one action colour, a human signal where a person decides; light
    by default, dark when the system asks. Markups keep their own colours on
    the white sheet in both themes (length rose, area violet, count sky). The
-   landing page is styled separately (flowstate.css, its own tokens). */
+   site's other pages are styled separately (flowstate.css, its own tokens). */
+
+/* Self-hosted Inter (public/fonts/InterVariable.woff2, SIL OFL 1.1 — see
+   public/fonts/OFL.txt). No third-party font requests. */
+@font-face {
+  font-family: 'Inter';
+  src: url('/fonts/InterVariable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
 
 :root {
   --chrome: #ffffff; /* top bar, rail, panel */
@@ -116,18 +126,13 @@ body {
   background: var(--canvas);
 }
 
-/* the landing hero is navy: keep overscroll behind it navy too */
-html:has(body.landing) {
-  background: #0a192f;
-}
-
-body:not(.landing) {
+body {
   color-scheme: light;
   -webkit-font-smoothing: antialiased;
 }
 
 @media (prefers-color-scheme: dark) {
-  body:not(.landing) {
+  body {
     color-scheme: dark;
   }
 }
@@ -173,6 +178,7 @@ kbd {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: none;
   height: 52px;
   padding: 0 10px 0 12px;
   background: var(--chrome);
@@ -185,6 +191,24 @@ kbd {
   flex: none;
   border-radius: 8px;
   margin-right: 4px;
+  color: var(--text-dim);
+  text-decoration: none;
+}
+
+.brand-label {
+  margin-left: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.brand:hover .brand-label {
+  color: var(--action);
+}
+
+@media (max-width: 1100px) {
+  .brand-label {
+    display: none;
+  }
 }
 
 .brand .mark {
@@ -917,19 +941,141 @@ select.btn {
   bottom: 112px;
 }
 
-/* ---------- landing hero ---------- */
+/* ---------- start page: the take-off list ---------- */
 
-/* #dropzone is the landing hero. Its Flow State styling lives in
-   flowstate.css under body.landing; in app mode the element is hidden. */
+body.landing :is(.topbar, .rail, #sidebar, #pageStrip, #scrollContainer, .hint-pill, .zoom-pill, .scan-card) {
+  display: none;
+}
+
+/* the phone rule caps the drawing area; the list has the page to itself */
+body.landing #workspace {
+  height: auto;
+  max-height: none;
+  flex: 1;
+}
+
 #dropzone {
   position: absolute;
   inset: 0;
   z-index: 20;
   overflow-y: auto;
+  background: var(--canvas);
 }
 
-#dropzone.hidden {
-  display: none;
+#dropzone.drag {
+  outline: 2px dashed var(--action);
+  outline-offset: -10px;
+}
+
+.takeoffs {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 48px 20px;
+}
+
+.takeoffs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.takeoffs h1 {
+  margin: 0;
+  font-size: 24px;
+  letter-spacing: -0.02em;
+}
+
+#newTakeoff {
+  font-size: 15px;
+  padding: 10px 18px;
+}
+
+.takeoffs p {
+  margin: 0 0 16px;
+  color: var(--text-dim);
+  font-size: 14px;
+}
+
+#takeoffList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+#takeoffList:not(:empty) {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+  overflow: hidden;
+}
+
+#takeoffList li {
+  display: flex;
+  align-items: center;
+}
+
+#takeoffList li + li {
+  border-top: 1px solid var(--line);
+}
+
+#takeoffList li:hover {
+  background: var(--hover);
+}
+
+.takeoff-open {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 190px 150px;
+  align-items: baseline;
+  gap: 16px;
+  padding: 14px 4px 14px 16px;
+  border: 0;
+  background: none;
+  color: var(--text-dim);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.takeoff-open b {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.takeoff-delete {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin-right: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--faint);
+  cursor: pointer;
+}
+
+.takeoff-delete:hover {
+  color: var(--danger);
+  background: var(--sel);
+}
+
+:is(.takeoff-open, .takeoff-delete):focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: -2px;
+}
+
+@media (max-width: 640px) {
+  .takeoff-open {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
 }
 
 /* ---------- the panel: quantities first ---------- */
@@ -1507,12 +1653,6 @@ td.empty {
   min-width: 90px;
   display: inline-block;
 }
-
-/* ---------- landing content ---------- */
-
-/* The landing sections (hero, answer, how-to, FAQ and the rest) are styled
-   entirely in flowstate.css under body.landing. #seo is hidden here so the
-   rules cannot reach the app. */
 
 /* ---------- responsive ---------- */
 

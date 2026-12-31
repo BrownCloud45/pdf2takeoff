@@ -2,7 +2,7 @@
 // someone keeps: AI counting is coming, with a sign-up for Flowtivity's Friday
 // digest (once, ever). After an export: a link to talk to Flowtivity (at most
 // once a week). Both open flowtivity.ai in a new tab so the takeoff stays put,
-// and neither shows during the demo or on the landing page. What was shown is
+// and neither shows during the demo or on the start page. What was shown is
 // remembered in this browser only; nothing is sent anywhere unless the person
 // submits the form or follows the link.
 

@@ -1,6 +1,6 @@
 // The app: wires DOM, viewer, tools and table together. Loaded on demand by
 // boot.ts (the page's entry), which also owns the landing buttons, drag and
-// drop and paste, and calls openFiles / openSample / startDemo here.
+// drop and paste, and calls openFiles / openBytes / startDemo here.
 
 import { state, subscribe, emit } from './state';
 import { initViewer, loadPdf, renderPage, fitWidth, setZoom, stepZoom, zoomToFit, hasDoc, eventToView, viewToPdf } from './viewer';
@@ -20,7 +20,7 @@ import { startSession, stopSession, sessionActive, getPeers } from './session';
 import { loadPresets, loadColumns } from './persistence';
 import { initColumns, renderColumns } from './columns';
 import { initLayers, renderLayers } from './layers';
-import { scheduleSave, restoreSession, holdSaves, releaseSaves } from './persistence';
+import { scheduleSave, restoreSession, holdSaves, releaseSaves, listTakeoff } from './persistence';
 import {
   compareState,
   initCompare,
@@ -87,7 +87,7 @@ setStatusHint((text) => {
 
 // --- file opening ---
 
-async function openBytes(bytes: Uint8Array, name: string, notes: string[] = []): Promise<void> {
+export async function openBytes(bytes: Uint8Array, name: string, notes: string[] = []): Promise<void> {
   exitCompare();
   stopDemo(); // or it keeps drawing its measurements on this file
   stopSession(); // a new drawing starts a fresh channel
@@ -102,6 +102,7 @@ async function openBytes(bytes: Uint8Array, name: string, notes: string[] = []):
     const autosaved = await restoreSession(bytes);
     if (!autosaved) await importMarkups();
     releaseSaves();
+    listTakeoff(bytes);
     const restored = state.markups.length;
     await renderPage();
     renderMarkups();
@@ -115,7 +116,9 @@ async function openBytes(bytes: Uint8Array, name: string, notes: string[] = []):
       ...notes,
     ].join(' ');
   } catch (err) {
-    $('toolHint').textContent = `Could not open this file: ${err instanceof Error ? err.message : String(err)}`;
+    const message = `Could not open this file: ${err instanceof Error ? err.message : String(err)}`;
+    $('toolHint').textContent = message;
+    showMessage(message);
   } finally {
     $('loading').classList.add('hidden');
     emit();
@@ -143,7 +146,7 @@ export async function openFiles(files: File[]): Promise<void> {
   }
 }
 
-/** On the landing page the status bar is hidden, so say it where the person is looking. */
+/** On the start page the status bar is hidden, so say it where the person is looking. */
 function showMessage(text: string): void {
   if (!document.body.classList.contains('landing')) return;
   const note = document.getElementById('openNote');
@@ -154,12 +157,6 @@ function showMessage(text: string): void {
 
 fileInput.accept = ACCEPT;
 fileInput.multiple = true;
-
-export async function openSample(): Promise<void> {
-  const resp = await fetch('examples/sample-floor-plan.pdf');
-  const buf = await resp.arrayBuffer();
-  await openBytes(new Uint8Array(buf), 'sample-floor-plan.pdf');
-}
 
 // ?file=/path.pdf — open a same-origin drawing on load (deep links, tests).
 // Cross-origin URLs are refused on purpose: the privacy promise is that no
@@ -198,11 +195,11 @@ document.getElementById('demoReplay')?.addEventListener('click', () => {
   void playDemo();
 });
 
-// --- landing mode ---
+// --- start page ---
 
-// Landing is the marketing page state: no document open, no compare, no demo.
-// Toggled in the same places #dropzone/#seo are (the subscribe callback below)
-// plus around demo start/stop, which does not always pass through emit().
+// "landing" is the start page (the take-off list): no document open, no
+// compare, no demo. Toggled in the subscribe callback below, plus around demo
+// start/stop, which does not always pass through emit().
 function updateLanding(): void {
   const landing = !hasDoc() && !compareState.active && !document.body.classList.contains('demo');
   document.body.classList.toggle('landing', landing);
@@ -358,9 +355,6 @@ subscribe(() => {
   $('compareBtn').classList.toggle('active', compareState.active);
   overlay.style.display = compareState.active ? 'none' : '';
   dropzone.classList.toggle('hidden', compareState.active || hasDoc());
-  // the AEO content is for the landing state; once a drawing is open the
-  // tool is the whole page (scrollers were running into marketing below)
-  $('seo')?.classList.toggle('hidden', hasDoc() || compareState.active);
   updateLanding();
   if (compareState.active) {
     $('cmpAName').textContent = compareState.a?.name ?? '-';

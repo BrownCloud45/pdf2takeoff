@@ -1,10 +1,7 @@
-/* Flow State 4 design tokens and site styles (landing, site header/footer,
-   shared marketing). Tokens copied from Flowtivity's
+/* Flow State 4 design tokens and styles for the site's information pages
+   (header, footer, shared content). Tokens copied from Flowtivity's
    flowtivity-website/design-system/tokens/flow-state.css, Flow State 4;
-   the --fs-* names are kept. Everything here is scoped so it cannot leak
-   into the app: landing styles under body.landing (homepage with no
-   document open), feature-page styles under body.fs-page and .fs, and the
-   shared header/footer under their own classes. */
+   the --fs-* names are kept. The app does not load this file. */
 
 :root {
   --fs-navy-rgb: 10 25 47;
@@ -84,20 +81,17 @@
 
 /* ---------- shared primitives ---------- */
 
-:is(body.landing, body.fs-page) {
+body.fs-page {
   font-family: var(--fs-font);
 }
 
-:is(body.landing, body.fs-page) :focus-visible,
-#siteHeader :focus-visible,
-.fs-foot :focus-visible {
+body.fs-page :focus-visible, .fs-foot :focus-visible {
   outline: 2px solid var(--fs-teal-action);
   outline-offset: 2px;
 }
 
 /* on navy the ring flips to mint */
-:is(body.landing, body.fs-page) :is(.navy, .fs-top) :focus-visible,
-.fs-foot :focus-visible {
+body.fs-page :is(.navy, .fs-top) :focus-visible, .fs-foot :focus-visible {
   outline-color: var(--fs-mint);
 }
 
@@ -108,7 +102,7 @@
 }
 
 /* buttons: mint on navy (navy label), teal-action on light (white label) */
-:is(body.landing, body.fs-page, #siteHeader, .fs-foot) .btn {
+:is(body.fs-page, .fs-foot) .btn {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
@@ -125,36 +119,36 @@
     border-color var(--fs-duration);
 }
 
-:is(body.landing, body.fs-page, #siteHeader, .fs-foot) .btn-primary {
+:is(body.fs-page, .fs-foot) .btn-primary {
   background: var(--fs-teal-action);
   color: var(--fs-white);
 }
 
-:is(body.landing, body.fs-page, #siteHeader, .fs-foot) .btn-primary:hover {
+:is(body.fs-page, .fs-foot) .btn-primary:hover {
   background: var(--fs-teal-hover);
 }
 
-:is(body.landing, body.fs-page, #siteHeader, .fs-foot) .navy .btn-primary {
+:is(body.fs-page, .fs-foot) .navy .btn-primary {
   background: var(--fs-mint);
   color: var(--fs-navy);
 }
 
-:is(body.landing, body.fs-page, #siteHeader, .fs-foot) .navy .btn-primary:hover {
+:is(body.fs-page, .fs-foot) .navy .btn-primary:hover {
   background: var(--fs-mint-hover);
 }
 
-:is(body.landing, body.fs-page, #siteHeader, .fs-foot) .btn-outline {
+:is(body.fs-page, .fs-foot) .btn-outline {
   border-color: var(--fs-line-light);
   color: var(--fs-ink);
   background: transparent;
 }
 
-:is(body.landing, body.fs-page, #siteHeader, .fs-foot) .navy .btn-outline {
+:is(body.fs-page, .fs-foot) .navy .btn-outline {
   border-color: var(--fs-line-dark);
   color: var(--fs-white);
 }
 
-:is(body.landing, body.fs-page, #siteHeader, .fs-foot) .navy .btn-outline:hover {
+:is(body.fs-page, .fs-foot) .navy .btn-outline:hover {
   border-color: var(--fs-ribbon-300);
 }
 
@@ -277,15 +271,6 @@ button.textlink {
   white-space: nowrap;
 }
 
-/* the landing header exists only when no document is open */
-#siteHeader {
-  display: none;
-}
-
-body.landing #siteHeader {
-  display: block;
-}
-
 /* ---------- site footer ---------- */
 
 .fs-foot {
@@ -340,100 +325,6 @@ body.landing #siteHeader {
   text-underline-offset: 0.25em;
 }
 
-/* ---------- landing mode ---------- */
-
-/* Landing replaces the app chrome with the marketing page. body carries the
-   class in the HTML so there is no flash of app chrome before main.ts runs. */
-body.landing {
-  background: var(--fs-white);
-  color: var(--fs-ink);
-}
-
-body.landing #shell {
-  height: auto;
-  flex: none;
-}
-
-body.landing #app {
-  display: block;
-  min-height: 0;
-  flex: none;
-}
-
-body.landing #workspace {
-  display: block;
-  background: transparent;
-}
-
-/* the hero sizes to its content: the app's phone rule caps #workspace at
-   64dvh, which on the landing page let the next section slide under the
-   hero (hiding the drop card's foot, the proof strip and the Flow Line) */
-body.landing #workspace {
-  height: auto;
-  flex: none;
-}
-
-body.landing #scrollContainer,
-body.landing .topbar,
-body.landing .rail,
-body.landing #sidebar,
-body.landing #pageStrip,
-body.landing .hint-pill,
-body.landing .zoom-pill,
-body.landing .scan-card {
-  display: none;
-}
-
-/* the hero: the mockup's .hero.navy section, living in #dropzone */
-body.landing #dropzone {
-  position: static;
-  inset: auto;
-  z-index: auto;
-  display: block;
-  overflow: visible;
-  padding: 0;
-  gap: 0;
-  text-align: left;
-  background: var(--fs-navy);
-  color: var(--fs-white);
-}
-
-body.landing #dropzone.drag {
-  outline: none;
-}
-
-body.landing #dropzone .hero-pad {
-  padding: clamp(3rem, 6vw, 5.5rem) 0 0;
-}
-
-body.landing #dropzone section,
-body.landing #seo section {
-  padding: var(--fs-section-space) 0;
-  scroll-margin-top: 5rem;
-}
-
-:where(body.landing) :where(#dropzone, #seo) h2 {
-  margin: 0;
-  letter-spacing: -0.03em;
-  line-height: 1.04;
-  font-weight: 700;
-  font-size: var(--fs-heading);
-  color: inherit;
-}
-
-:where(body.landing) :where(#dropzone, #seo) h3 {
-  margin: 0;
-  letter-spacing: -0.015em;
-  line-height: 1.25;
-  font-weight: 600;
-  font-size: 1.25rem;
-  color: inherit;
-}
-
-:where(body.landing) :where(#dropzone, #seo) p {
-  margin: 0;
-}
-
 .mist {
   background: var(--fs-mist);
   color: var(--fs-ink);
@@ -453,54 +344,12 @@ body.landing #seo section {
   align-items: center;
 }
 
-body.landing #dropzone h1 {
-  font-size: var(--fs-display);
-  margin: 1.25rem 0 1.5rem;
-  letter-spacing: -0.045em;
-  line-height: 0.98;
-  max-width: none;
-  color: var(--fs-white);
-}
-
-body.landing #dropzone h1 .accent {
-  color: var(--fs-mint);
-  display: block;
-  background: none;
-  -webkit-background-clip: initial;
-  background-clip: initial;
-}
-
-body.landing #dropzone .lead {
-  color: var(--fs-navy-muted);
-  max-width: 34rem;
-}
-
 .hero-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem 1.5rem;
   align-items: center;
   margin-top: 2rem;
-}
-
-body.landing #dropzone .hero-actions {
-  margin-top: 2rem;
-  gap: 0.75rem 1.5rem;
-  justify-content: flex-start;
-}
-
-body.landing #dropzone .hero-actions .btn {
-  border: 1.5px solid transparent;
-  background: var(--fs-mint);
-  color: var(--fs-navy);
-  font-size: 1rem;
-  padding: 0.75rem 1.25rem;
-  min-height: 3rem;
-}
-
-body.landing #dropzone .hero-actions .btn:hover {
-  background: var(--fs-mint-hover);
-  filter: none;
 }
 
 .drop {
@@ -518,12 +367,6 @@ body.landing #dropzone .hero-actions .btn:hover {
   text-align: center;
   background: rgb(14 165 160 / 0.05);
   transition: border-color var(--fs-duration), background var(--fs-duration);
-}
-
-body.landing #dropzone.drag .drop-zone {
-  border-color: var(--fs-mint);
-  border-style: solid;
-  background: rgb(14 165 160 / 0.14);
 }
 
 .drop-zone svg {
@@ -1317,46 +1160,6 @@ body.fs-page {
     margin-left: auto;
   }
 
-  body.landing :is(#dropzone, #seo) .hero-grid,
-  body.landing :is(#dropzone, #seo) .answer,
-  body.landing :is(#dropzone, #seo) .section-head,
-  body.landing :is(#dropzone, #seo) .ai-grid,
-  body.landing :is(#dropzone, #seo) .agents,
-  body.landing :is(#dropzone, #seo) .vignette {
-    grid-template-columns: 1fr;
-  }
-
-  body.landing .features {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  body.landing .feature:not(:nth-child(4n + 1)) {
-    padding-left: 0;
-    border-left: 0;
-  }
-
-  body.landing .feature:nth-child(2n) {
-    padding-left: 1.25rem;
-    border-left: 1px solid var(--fs-line-light);
-  }
-
-  body.landing .steps {
-    grid-template-columns: 1fr;
-  }
-
-  body.landing .steps::before {
-    left: 0.5rem;
-    right: auto;
-    top: 0.5rem;
-    bottom: 0;
-    border-top: 0;
-    border-left: 1.5px solid var(--fs-ribbon-700);
-  }
-
-  body.landing .step {
-    padding: 0 0 2rem 2.25rem;
-  }
-
   .fs-foot .fs-wrap {
     grid-template-columns: 1fr 1fr;
   }
@@ -1365,43 +1168,6 @@ body.fs-page {
 @media (max-width: 600px) {
   .by {
     display: none;
-  }
-
-  body.landing .flowline {
-    display: none;
-  }
-
-  body.landing .proof {
-    grid-template-columns: 1fr;
-  }
-
-  body.landing .proof div + div {
-    padding-left: 0;
-    border-left: 0;
-    border-top: 1px solid var(--fs-line-dark);
-  }
-
-  body.landing .proof div {
-    padding: 1rem 0;
-  }
-
-  body.landing .features {
-    grid-template-columns: 1fr;
-  }
-
-  body.landing .feature:nth-child(2n) {
-    padding-left: 0;
-    border-left: 0;
-  }
-
-  body.landing .figures {
-    grid-template-columns: 1fr;
-  }
-
-  body.landing .figure + .figure {
-    padding-left: 0;
-    border-left: 0;
-    border-top: 1px solid var(--fs-line-dark);
   }
 
   .fs-foot .fs-wrap {
@@ -1434,11 +1200,6 @@ body.fs-page {
   position: relative;
 }
 
-/* room under the buttons for the drifting wave (beats the #seo section padding) */
-body.landing #seo section.closing {
-  padding-bottom: calc(var(--fs-section-space) + 4.5rem);
-}
-
 /* behind the words in the drop zone and the closing section */
 .drop-zone > :not(.fx-dither, .fx-seam, .fx-moment),
 .closing > :not(.fx-dither, .fx-seam, .fx-moment) {
@@ -1459,17 +1220,13 @@ body.landing #seo section.closing {
   z-index: 0;
 }
 
-body.landing #dropzone,
-body.landing #seo > section,
 #ai,
 .feature {
   position: relative;
 }
 
 /* (never the effect layers themselves: they stay absolutely placed) */
-body.landing #dropzone > :not(.fx-behind, .fx-seam, .fx-moment),
-#ai > :not(.fx-behind, .fx-seam, .fx-moment),
-.feature > :not(.fx-behind, .fx-seam, .fx-moment) {
+#ai > :not(.fx-behind, .fx-seam, .fx-moment), .feature > :not(.fx-behind, .fx-seam, .fx-moment) {
   position: relative;
   z-index: 1;
 }
@@ -1523,15 +1280,9 @@ body.landing #dropzone > :not(.fx-behind, .fx-seam, .fx-moment),
   display: inline-block;
 }
 
-body.landing :is(.btn-primary, .btn-outline) {
-  overflow: hidden;
-}
-
 /* no animation is required: honour the reduced-motion preference */
 @media (prefers-reduced-motion: reduce) {
-  body.landing *,
   body.fs-page *,
-  #siteHeader *,
   .fs-foot * {
     animation: none !important;
     transition: none !important;

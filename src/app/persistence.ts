@@ -1,11 +1,12 @@
 // Session persistence in IndexedDB, keyed by a fast sampled hash of the file
-// bytes. Markups and calibrations survive refreshes and re-opens; the PDF
-// itself is never stored or uploaded anywhere.
+// bytes. Markups and calibrations survive refreshes and re-opens. The drawings
+// are kept beside them (drawings.ts); nothing is uploaded anywhere.
 
 import { state, type Markup, type Calibration, type ToolPreset } from './state';
 import type { CustomColumn } from '../engine/export';
 import type { Viewport } from '../engine/viewports';
 import { fileHash } from '../engine/export';
+import { keepDrawing } from './drawings';
 
 const DB_NAME = 'pdf2takeoff-sessions';
 const STORE = 'sessions';
@@ -44,6 +45,57 @@ interface StoredSession {
   copy?: string;
   /** Saved after the file had finished opening, so an empty list means everything was deleted. */
   complete?: true;
+  /** What the take-off list shows; missing until the file is opened by the person (not the demo). */
+  name?: string;
+  pages?: number;
+}
+
+export interface RecentTakeoff {
+  key: string;
+  name: string;
+  pages: number;
+  count: number;
+  savedAt: number;
+}
+
+let listed: Uint8Array | null = null;
+
+/** Put the open drawing on the take-off list and keep a copy, so it reopens from there. */
+export function listTakeoff(bytes: Uint8Array): void {
+  listed = bytes;
+  void keepDrawing(fileHash(bytes), bytes);
+}
+
+/** Every take-off on the list, newest first. */
+export async function listSessions(): Promise<RecentTakeoff[]> {
+  const db = await openDb();
+  if (!db) return [];
+  return new Promise((resolve) => {
+    const out: RecentTakeoff[] = [];
+    try {
+      const req = db.transaction(STORE, 'readonly').objectStore(STORE).openCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) return resolve(out.sort((a, b) => b.savedAt - a.savedAt));
+        const s = cursor.value as StoredSession;
+        if (s.name) out.push({ key: String(cursor.key), name: s.name, pages: s.pages ?? 1, count: s.markups.length, savedAt: s.savedAt });
+        cursor.continue();
+      };
+      req.onerror = () => resolve([]);
+    } catch {
+      resolve([]);
+    }
+  });
+}
+
+export async function deleteSession(key: string): Promise<void> {
+  const db = await openDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).delete(key);
+    tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
+  });
 }
 
 let saveTimer: number | undefined;
@@ -94,6 +146,7 @@ async function save(): Promise<void> {
     savedAt: Date.now(),
     complete: true,
     ...(state.fileCopy ? { copy: state.fileCopy } : {}),
+    ...(listed === state.fileBytes ? { name: state.fileName, pages: state.pageCount } : {}),
   };
   try {
     const tx = db.transaction(STORE, 'readwrite');
