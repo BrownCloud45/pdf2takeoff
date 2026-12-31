@@ -8,9 +8,10 @@ import { initSelection } from './selection';
 import { initSnap } from './snap';
 import { initLabels } from './labels';
 import { initRowMenu } from './rowmenu';
-import { initTools, setTool, setStatusHint, showHint } from './tools';
+import { initTools, setTool, setStatusHint, showHint, measuring } from './tools';
 import { initTable, renderTable } from './table';
-import { renderMarkups } from './render';
+import { renderMarkups, colorOf } from './render';
+import { styleFor } from './itemstyle';
 import { saveAnnotatedPdf, importMarkups } from './pdfio';
 import { playDemo, stopDemo } from './demo';
 import { exportXlsx } from './table';
@@ -351,6 +352,14 @@ subscribe(() => {
       return chip;
     }),
   );
+
+  const now = compareState.active || !hasDoc() ? null : measuring();
+  $('measuring').hidden = !now;
+  if (now) {
+    $('measuringName').textContent = now.label;
+    $('measuringType').textContent = now.label.toLowerCase() === now.type ? '' : now.type;
+    $('measuringDot').style.background = colorOf({ type: now.type, color: styleFor(now.type, now.label).color });
+  }
 
   // compare mode UI
   $('compareBar').classList.toggle('hidden', !compareState.active);

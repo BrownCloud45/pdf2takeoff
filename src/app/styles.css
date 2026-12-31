@@ -803,6 +803,50 @@ select.btn {
   transform: translate(-50%, 0);
 }
 
+/* what the next click measures: top right of the drawing */
+.measuring-pill {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  z-index: 28;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: calc(100% - 32px);
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: var(--raised);
+  color: var(--text-dim);
+  font: 500 13px/1.4 var(--font);
+  white-space: nowrap;
+  box-shadow: var(--shadow);
+  pointer-events: none;
+}
+
+.measuring-pill[hidden],
+body.landing .measuring-pill {
+  display: none;
+}
+
+.measuring-pill i {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.measuring-pill b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* the hint goes under it, so neither covers the other */
+#workspace:has(.measuring-pill:not([hidden])) .hint-pill {
+  top: 58px;
+}
+
 /* zoom: a floating pill, bottom left */
 .zoom-pill {
   position: absolute;

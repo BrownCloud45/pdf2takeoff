@@ -24,7 +24,8 @@ import { isVisibleLayer, layerOf, DEFAULT_LAYER } from './layers';
 import { fileStem } from './inputs';
 import { colorOf, scanStyle } from './render';
 import { renameMarkup } from './itemstyle';
-import { showHint } from './tools';
+import { showHint, setTool, measuring } from './tools';
+import { measure } from './library';
 
 let tbody: HTMLElement;
 let totalsEl: HTMLElement;
@@ -67,14 +68,22 @@ export function initTable(): void {
     const row = (e.target as HTMLElement).closest<HTMLElement>('.qrow');
     if (!row) return;
     const key = row.dataset.key!;
-    state.focusLabel = state.focusLabel === key ? null : key;
+    const item = state.markups.find((m) => groupKey(m) === key);
+    if (!item) return;
     state.selectedId = null;
+    // clicking the one being measured again stops; any other becomes the one
+    const now = measuring();
+    if (state.focusLabel === key && now && groupKey(now) === key) {
+      state.focusLabel = null;
+      return setTool('pan');
+    }
+    state.focusLabel = key;
     // nothing of it on this page: go to the first page that has it
     if (state.focusLabel && !state.markups.some((m) => m.page === state.pageNum && groupKey(m) === key)) {
       const first = state.markups.find((m) => groupKey(m) === key);
       if (first) state.pageNum = first.page;
     }
-    emit();
+    if (item.type !== 'note') measure(state.presets.find((p) => groupKey(p) === key) ?? { type: item.type, label: item.label });
   });
   tbody.addEventListener('change', (e) => {
     const input = e.target as HTMLInputElement;
@@ -255,7 +264,7 @@ function renderTotals(): void {
     row.className = `qrow${focus === key ? ' sel' : ''}`;
     row.dataset.key = key;
     row.setAttribute('aria-pressed', String(state.focusLabel === key));
-    row.title = `Show only ${g.label} on the drawing · right-click for its color, formula and layer`;
+    row.title = `Measure more ${g.label}, and pick it out on the drawing · right-click for its color, formula and layer`;
     row.innerHTML =
       `<span class="qrow-dot" style="background:${colorOf(g.items[0])}"></span>` +
       `<span class="qrow-name"><b>${escapeHtml(g.label)}</b>${sub}</span>` +

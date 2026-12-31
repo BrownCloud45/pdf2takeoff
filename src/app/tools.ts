@@ -140,6 +140,9 @@ export function setTool(tool: typeof state.tool): void {
   ) {
     state.activePreset = null;
   }
+  // measuring something else: stop dimming everything but the last item
+  const now = measuring();
+  if (tool !== 'pan' && state.focusLabel !== (now && `${now.type}|${now.label}`)) state.focusLabel = null;
   draft = [];
   calibFirst = null;
   pendingCalib = null;
@@ -499,6 +502,15 @@ export const isDrawing = (): boolean => draft.length > 0 || calibFirst !== null;
 
 /** What the next measurement of a type will be called. */
 const nextLabel = (type: Markup['type']): string => (state.activePreset?.type === type ? state.activePreset.label : defaultLabel(type));
+
+/** What the next click measures; null with a tool that does not measure. */
+export function measuring(): { type: Markup['type']; label: string } | null {
+  const tool = state.tool;
+  if (tool === 'pan' || tool === 'calibrate' || tool === 'viewport' || tool === 'note') return null;
+  const type = tool === 'fill' ? 'area' : tool === 'scan' ? 'count' : tool;
+  const plain = tool === 'fill' ? 'Filled area' : tool === 'scan' ? 'Scanned symbol' : defaultLabel(type);
+  return { type, label: state.activePreset?.type === type ? state.activePreset.label : plain };
+}
 
 function pushDraftMarkup(type: 'length' | 'area' | 'perimeter' | 'volume' | 'angle', depth?: number): void {
   const label = nextLabel(type);

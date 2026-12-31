@@ -7,7 +7,7 @@ import { state, emit, calibrationFor, type ToolPreset } from './state';
 import { MAX_FAVORITES, WIDE_CROSSWALKS, withStripingItems, libraryFile, parseLibrary } from '../engine/striping';
 import { savePresets } from './persistence';
 import { setTool, showHint } from './tools';
-import { colorPicker, restyle, setColor, setFormula } from './itemstyle';
+import { styleFor, colorPicker, restyle, setColor, setFormula } from './itemstyle';
 import { colorOf } from './render';
 import { formulaOf } from '../engine/export';
 import { cleanFormula } from '../engine/formula';
@@ -199,12 +199,17 @@ export function initLibrary(): void {
 /** Activate a preset: switch to its tool and label everything placed next. */
 export function activatePreset(index: number): void {
   const preset = state.presets[index];
-  if (!preset) return;
+  if (preset) measure(preset);
+}
+
+/** Measure more of an item: one from the library, or a quantity already on this take-off. */
+export function measure(preset: ToolPreset): void {
   state.activePreset = preset;
   setTool(preset.type);
   state.activePreset = preset; // setTool keeps matching types, restore anyway
   const drawn = preset.type !== 'count' && preset.type !== 'note';
-  const share = formulaOf(preset) ? ` · quantity: ${formulaOf(preset)}` : '';
+  const formula = formulaOf(styleFor(preset.type, preset.label));
+  const share = formula ? ` · quantity: ${formula}` : '';
   const how = preset.type === 'area' ? 'outline all of it, right-click to finish' : drawn ? 'click along it, right-click to finish' : 'click each one';
   const noScale = drawn && preset.type !== 'angle' && !calibrationFor(state.pageNum) ? ' · set the scale (C) to see its quantity' : '';
   showHint(`${preset.label} · ${how}${share}${noScale} · ${drawn ? 'then right-click' : 'right-click'} for another item`);
