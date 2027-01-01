@@ -4,6 +4,7 @@
 import { state, subscribe, type Pt } from './state';
 import { getPageVector, getPdfDoc, pageBox, pdfToView } from './viewer';
 import { SnapIndex, type Snap } from '../engine/snap';
+import { LineTracer } from '../engine/trace';
 
 /** Tools whose clicks place exact points on the linework. */
 const SNAP_TOOLS = new Set<string>(['calibrate', 'viewport', 'length', 'area', 'perimeter', 'volume', 'angle']);
@@ -13,20 +14,26 @@ const KEY = 'p2t-snap';
 
 let on = true;
 let layer: SVGGElement;
-let index: { doc: unknown; page: number; ready: SnapIndex | null } | null = null;
+let index: { doc: unknown; page: number; ready: SnapIndex | null; tracer: LineTracer | null } | null = null;
 
 /** Read the current page's linework, once per page. */
-async function load(): Promise<SnapIndex | null> {
+export async function load(): Promise<SnapIndex | null> {
   const doc = getPdfDoc();
   const page = state.pageNum;
   if (!doc) return null;
   if (index?.doc === doc && index.page === page) return index.ready;
-  const mine = (index = { doc, page, ready: null as SnapIndex | null });
+  const mine = (index = { doc, page, ready: null as SnapIndex | null, tracer: null as LineTracer | null });
   const vec = await getPageVector(page).catch(() => null);
   const box = pageBox();
-  if (vec && box && index === mine) mine.ready = new SnapIndex(vec.segs, box);
+  if (vec && box && index === mine) {
+    mine.ready = new SnapIndex(vec.segs, box);
+    mine.tracer = new LineTracer(vec, mine.ready);
+  }
   return mine.ready;
 }
+
+/** Follows the current page's lines (see predict.ts); null until they are read. */
+export const lineTracer = (): LineTracer | null => (index?.doc === getPdfDoc() && index?.page === state.pageNum ? index.tracer : null);
 
 /** Where a click at `p` lands: on the linework when snapping, else where it is. Moves the marker. */
 export function snapped(p: Pt, always = false): Pt {

@@ -1,7 +1,7 @@
 // Tool state machine: calibrate, length, area, count, and selection.
 // Click geometry comes in as SVG overlay events, converted to PDF space.
 
-import { state, emit, nextId, type Pt, type Markup, type ScaleCheck, defaultLabel, distPt, calibrationForMarkup, metersPerPtForRatioOn, ratioOn } from './state';
+import { state, emit, subscribe, nextId, type Pt, type Markup, type ScaleCheck, defaultLabel, distPt, calibrationForMarkup, metersPerPtForRatioOn, ratioOn } from './state';
 import { openScanReview, isDoubtful } from './scanreview';
 import { eventToView, viewToPdf, isTypingTarget, getPageTextItems, getPageVector, getPageAnnotations, getPdfDoc, getFillLayers } from './viewer';
 import { fillMergesRooms, NOT_A_ROOM_NAME } from '../engine/cad-layers';
@@ -20,6 +20,8 @@ import { dynamicFill, sheetDoorWidthPx, DOOR_CHECK_MAX_PX } from '../engine/dyna
 import { copiedCount, copySelected, deleteSelected, paste, pushUndo, selectedMarkups, undo } from './selection';
 import { styleFor } from './itemstyle';
 import { snapped, clearSnapMark } from './snap';
+import { predictedLine } from './predict';
+import { formatMarkupValue } from '../engine/export';
 import { renderRaster } from './raster';
 import type { RasterPage } from '../engine/ports';
 import { scanDeps } from './adapters';
@@ -57,6 +59,8 @@ const HINTS: Record<string, string> = {
 let svg: SVGSVGElement;
 let draft: Pt[] = [];
 let cursor: Pt | null = null;
+/** The whole line Predict has found under the pointer, and the page it is on. */
+let found: { points: Pt[]; at: Pt; page: number } | null = null;
 let calibFirst: Pt | null = null;
 let pendingCalib: { a: Pt; b: Pt } | null = null;
 
@@ -80,7 +84,13 @@ export function initTools(overlay: SVGSVGElement): void {
 
   svg.addEventListener('pointerdown', onPointerDown);
   svg.addEventListener('pointermove', onPointerMove);
+  subscribe(() => {
+    if (!found || (found.page === state.pageNum && state.tool === 'length')) return;
+    found = null;
+    refreshPreview();
+  });
   svg.addEventListener('pointerleave', () => {
+    found = null;
     cursor = null;
     clearSnapMark();
     refreshPreview();
@@ -191,6 +201,11 @@ function onPointerDown(e: PointerEvent): void {
   }
   const at = eventToPdf(e);
   if (!at) return;
+  const line = draft.length ? null : predictedLine(at);
+  if (line) {
+    measureLine(line);
+    return;
+  }
   const p = snapped(at);
 
   switch (state.tool) {
@@ -321,7 +336,10 @@ function beginDrag(m: Markup, vtxIdx: number | null, e: PointerEvent, add = fals
 function onPointerMove(e: PointerEvent): void {
   if (state.tool === 'pan') return;
   const at = eventToPdf(e);
-  cursor = at && snapped(at);
+  const line = at && !draft.length ? predictedLine(at) : null;
+  found = line && at && { points: line, at, page: state.pageNum };
+  cursor = found ? at : at && snapped(at);
+  if (found) clearSnapMark();
   refreshPreview();
 }
 
@@ -542,12 +560,38 @@ function pushDraftMarkup(type: 'length' | 'area' | 'perimeter' | 'volume' | 'ang
   syncUpsertMarkup(made);
 }
 
+/** What a line found by Predict would measure; empty while the page has no scale. */
+function lineValue(points: Pt[]): string {
+  const label = nextLabel('length');
+  const m: Markup = { id: '', page: state.pageNum, type: 'length', label, points, createdAt: 0, ...styleFor('length', label) };
+  const cal = calibrationForMarkup(m);
+  return cal ? formatMarkupValue(m, cal, state.displayUnit) : '';
+}
+
+/** One click with Predict on: the whole line, once per item. */
+function measureLine(line: Pt[]): void {
+  const label = nextLabel('length');
+  const ends = (p: Pt[]) => [p[0], p[p.length - 1]];
+  const [a, b] = ends(line);
+  const twin = state.markups.some((m) => {
+    if (m.type !== 'length' || m.page !== state.pageNum || m.label !== label || m.points.length !== line.length) return false;
+    const [c, d] = ends(m.points);
+    return (distPt(a, c) < 0.5 && distPt(b, d) < 0.5) || (distPt(a, d) < 0.5 && distPt(b, c) < 0.5);
+  });
+  if (twin) return hint(`This line is already measured as ${label}`);
+  draft = line.map((p) => ({ ...p }));
+  const value = lineValue(line);
+  finishDraft();
+  hint(value ? `${label} · ${value} · Ctrl+Z takes it back` : `${label} measured · set the scale (C) to see its length`);
+}
+
 function refreshPreview(): void {
   let spec: PreviewSpec | null = null;
   if (state.tool === 'viewport') {
     if (draft.length > 0) spec = { kind: 'area', points: draft, cursor };
   } else if (state.tool === 'length' || state.tool === 'area' || state.tool === 'perimeter' || state.tool === 'volume' || state.tool === 'angle') {
-    if (draft.length > 0) spec = { kind: state.tool, points: draft, cursor, color: styleFor(state.tool, nextLabel(state.tool)).color };
+    if (found && !draft.length) spec = { kind: 'length', points: found.points, cursor: null, color: styleFor('length', nextLabel('length')).color, found: { text: lineValue(found.points), at: found.at } };
+    else if (draft.length > 0) spec = { kind: state.tool, points: draft, cursor, color: styleFor(state.tool, nextLabel(state.tool)).color };
   } else if (state.tool === 'calibrate' && calibFirst) {
     spec = { kind: 'calibrate', points: [calibFirst], cursor };
   }

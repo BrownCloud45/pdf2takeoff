@@ -42,6 +42,8 @@ export interface VecPage {
     curve: boolean;
     /** fill colour of a filled path as pdf.js sets it ("#rrggbb"); absent for strokes and pattern fills */
     fill?: string;
+    /** stroke colour of a stroked path, likewise */
+    stroke?: string;
   }[];
   /** Form XObject instances drawn on the page */
   forms: number;
@@ -73,6 +75,8 @@ export interface OpsTable {
   endMarkedContent: number;
   /** fill colours (pdf.js converts grey, RGB and CMYK fills to this, as a hex string) */
   setFillRGBColor?: number;
+  setStrokeRGBColor?: number;
+  setStrokeColorN?: number;
   /** pattern and separation fills */
   setFillColorN?: number;
 }
@@ -121,7 +125,8 @@ export function vectorize(opList: { fnArray: ArrayLike<number>; argsArray: unkno
   let lineWidth = 1;
   let dashed = false;
   let fill: string | undefined = '#000000';
-  const stack: { ctm: M; lineWidth: number; dashed: boolean; fill: string | undefined }[] = [];
+  let stroke: string | undefined = '#000000';
+  const stack: { ctm: M; lineWidth: number; dashed: boolean; fill: string | undefined; stroke: string | undefined }[] = [];
   const formStack: number[] = [];
   let forms = 0;
   let layers = 0;
@@ -142,13 +147,15 @@ export function vectorize(opList: { fnArray: ArrayLike<number>; argsArray: unkno
   for (let k = 0; k < fnArray.length; k++) {
     const fn = fnArray[k];
     const args = argsArray[k] as unknown[];
-    if (fn === OPS.save) stack.push({ ctm, lineWidth, dashed, fill });
+    if (fn === OPS.save) stack.push({ ctm, lineWidth, dashed, fill, stroke });
     else if (fn === OPS.restore) {
       const s = stack.pop();
-      if (s) ({ ctm, lineWidth, dashed, fill } = s);
+      if (s) ({ ctm, lineWidth, dashed, fill, stroke } = s);
     } else if (fn === OPS.transform) ctm = mul(ctm, args as unknown as M);
     else if (OPS.setFillRGBColor !== undefined && fn === OPS.setFillRGBColor) fill = typeof args[0] === 'string' ? (args[0] as string).toLowerCase() : undefined;
     else if (OPS.setFillColorN !== undefined && fn === OPS.setFillColorN) fill = undefined;
+    else if (OPS.setStrokeRGBColor !== undefined && fn === OPS.setStrokeRGBColor) stroke = typeof args[0] === 'string' ? (args[0] as string).toLowerCase() : undefined;
+    else if (OPS.setStrokeColorN !== undefined && fn === OPS.setStrokeColorN) stroke = undefined;
     else if (fn === OPS.setLineWidth) lineWidth = Number(args[0]) || 0;
     else if (fn === OPS.setDash) dashed = Array.isArray(args[0]) && (args[0] as unknown[]).length > 0;
     else if (fn === OPS.setGState) {
@@ -157,14 +164,14 @@ export function vectorize(opList: { fnArray: ArrayLike<number>; argsArray: unkno
         if (key === 'D' && Array.isArray(value)) dashed = Array.isArray(value[0]) && (value[0] as unknown[]).length > 0;
       }
     } else if (fn === OPS.paintFormXObjectBegin) {
-      stack.push({ ctm, lineWidth, dashed, fill });
+      stack.push({ ctm, lineWidth, dashed, fill, stroke });
       const m = args[0] as M | null;
       if (m) ctm = mul(ctm, m);
       formStack.push(forms++);
     } else if (fn === OPS.paintFormXObjectEnd) {
       formStack.pop();
       const s = stack.pop();
-      if (s) ({ ctm, lineWidth, dashed, fill } = s);
+      if (s) ({ ctm, lineWidth, dashed, fill, stroke } = s);
     } else if (fn === OPS.beginMarkedContent) {
       marked.push(true);
     } else if (fn === OPS.beginMarkedContentProps) {
@@ -251,7 +258,7 @@ export function vectorize(opList: { fnArray: ArrayLike<number>; argsArray: unkno
         x1 = Math.max(x1, g.x1, g.x2);
         y1 = Math.max(y1, g.y1, g.y2);
       }
-      paths.push({ x0, y0, x1, y1, segs: [first, segs.length], form, lineWidth: lw, curve: anyCurve, ...(kind.filled && fill ? { fill } : {}) });
+      paths.push({ x0, y0, x1, y1, segs: [first, segs.length], form, lineWidth: lw, curve: anyCurve, ...(kind.filled && fill ? { fill } : {}), ...(kind.stroked && stroke ? { stroke } : {}) });
     }
   }
   return { segs, paths, forms, layers };

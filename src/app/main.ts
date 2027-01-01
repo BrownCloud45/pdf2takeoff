@@ -7,6 +7,7 @@ import { initViewer, loadPdf, renderPage, fitWidth, setZoom, stepZoom, zoomToFit
 import { initSelection } from './selection';
 import { initSnap } from './snap';
 import { initLabels } from './labels';
+import { initPredict } from './predict';
 import { initRowMenu } from './rowmenu';
 import { initTools, setTool, setStatusHint, showHint, measuring } from './tools';
 import { initTable, renderTable } from './table';
@@ -60,6 +61,7 @@ initViewer(scrollEl, pageEl, canvas, overlay, markupsLayer, previewLayer);
 initTools(overlay);
 initSnap(overlay, showHint);
 initLabels(overlay, showHint);
+initPredict(() => state.tool !== 'length' && setTool('length'), showHint);
 initSelection(overlay);
 initTable();
 initCompare(canvas, pageEl);

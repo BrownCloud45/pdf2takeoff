@@ -64,8 +64,8 @@ export class SnapIndex {
     return Math.floor((y - this.bounds[1]) / CELL) * this.cols + Math.floor((x - this.bounds[0]) / CELL);
   }
 
-  /** The best snap within `radius` of `p`, or null. */
-  nearest(p: Pt, radius: number): Snap | null {
+  /** Lines that may pass within `radius` of `p`, as indexes into the segments. */
+  around(p: Pt, radius: number): Set<number> {
     const ids = new Set<number>();
     const [x0, y0, x1, y1] = this.bounds;
     // one cell further out: a line is filed by samples, which can skip a corner it clips
@@ -77,6 +77,12 @@ export class SnapIndex {
         for (const id of this.cells.get(j * this.cols + i) ?? []) ids.add(id);
       }
     }
+    return ids;
+  }
+
+  /** The best snap within `radius` of `p`, or null. */
+  nearest(p: Pt, radius: number): Snap | null {
+    const ids = this.around(p, radius);
     let best: Snap | null = null;
     let bestD = radius;
     const offer = (point: Pt, kind: Snap['kind']) => {

@@ -304,6 +304,8 @@ function renderMarkup(m: Markup): SVGGElement {
 // --- in-progress preview ---
 
 export interface PreviewSpec {
+  /** A whole line found by Predict, not one being drawn: shown solid, with this beside the pointer. */
+  found?: { text: string; at: Pt };
   kind: 'length' | 'area' | 'perimeter' | 'volume' | 'angle' | 'calibrate';
   points: Pt[]; // PDF space
   cursor: Pt | null;
@@ -341,7 +343,15 @@ export function renderPreview(spec: PreviewSpec | null): void {
       }),
     );
   }
-  for (const p of pts) {
+  if (spec.found) {
+    const line = g.firstElementChild!;
+    line.removeAttribute('stroke-dasharray');
+    line.setAttribute('stroke-width', '4');
+    line.setAttribute('stroke-opacity', '0.55');
+    line.setAttribute('stroke-linejoin', 'round');
+    if (spec.found.text) addLabel(g, spec.found.text, pdfToView(spec.found.at));
+  }
+  for (const p of spec.found ? [pts[0], pts[pts.length - 1]] : pts) {
     g.appendChild(el('circle', { cx: p.x, cy: p.y, r: 2.2, fill: color }));
   }
 
