@@ -42,8 +42,9 @@ export let previewLayer: SVGGElement;
 
 export let onFirstRender: (() => void) | null = null;
 
-/** Zoom only stops at multiples of this. */
-const ZOOM_STEP = 0.25;
+/** Zoom only stops at multiples of a tenth. */
+const STEPS = 10;
+const ZOOM_STEP = 1 / STEPS;
 const MIN_ZOOM = ZOOM_STEP;
 const MAX_ZOOM = 16;
 const MAX_CANVAS_PIXELS = 2.5e7;
@@ -240,7 +241,7 @@ export function fitWidth(): void {
 
 /** The largest step that still fits. */
 export function zoomToFit(z: number): number {
-  return clampZoom(Math.floor(z / ZOOM_STEP + 1e-6) * ZOOM_STEP);
+  return clampZoom(Math.floor(z * STEPS + 1e-6) / STEPS);
 }
 
 /** One step in (1) or out (-1). */
@@ -270,7 +271,7 @@ export function zoomAt(clientX: number, clientY: number, steps: number): void {
 }
 
 function clampZoom(z: number): number {
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(z / ZOOM_STEP) * ZOOM_STEP));
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(z * STEPS) / STEPS));
 }
 
 function applyLayoutSize(): void {
