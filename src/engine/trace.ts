@@ -23,6 +23,8 @@ const GAP_TURN = (15 * Math.PI) / 180;
 const MAX_PIECES = 20000;
 /** Arrowheads and dots: filled shapes this small (points) are not lines. */
 const SPECK = 14;
+/** A filled bar this long (points) across the way is a match line. */
+const MATCH = 100;
 
 export interface TraceOptions {
   /** longest break in a solid line to carry on across, in points */
@@ -82,7 +84,7 @@ export class LineTracer {
       const t = Math.min(1, Math.max(0, ((p.x - s.x1) * dx + (p.y - s.y1) * dy) / len2));
       const d = Math.hypot(s.x1 + dx * t - p.x, s.y1 + dy * t - p.y);
       const q = this.page.paths[s.path];
-      if (!s.stroked && Math.hypot(q.x1 - q.x0, q.y1 - q.y0) < SPECK) {
+      if (s.filled && Math.hypot(q.x1 - q.x0, q.y1 - q.y0) < SPECK) {
         if (d < speckD) [speck, speckD] = [id, d];
       } else if (d < bestD) [best, bestD] = [id, d];
     }
@@ -99,7 +101,11 @@ export class LineTracer {
     this.extend(first, used, seed);
     const own = this.run(first);
     const broken = this.dashes(own, seed, used);
-    if (broken) return simplify(broken);
+    if (broken) {
+      // striped up to the line it runs into, the blank after the last dash included
+      const [head, tail] = [this.meets([...broken.points].reverse(), seed, broken), this.meets(broken.points, seed, broken)];
+      return simplify([...(head ? [head] : []), ...broken.points, ...(tail ? [tail] : [])]);
+    }
 
     const wide = { runs: 1, gap: 0, dash: own.length };
     const ahead = this.bridge(own.points, seed, used, wide);
@@ -132,6 +138,7 @@ export class LineTracer {
 
   /** Grow `points` past its last one through pieces that touch. */
   private extend(points: Pt[], used: Set<number>, like: number): void {
+    const shape = this.closed(like);
     while (used.size < MAX_PIECES) {
       const end = points[points.length - 1];
       const way = heading(points);
@@ -139,7 +146,8 @@ export class LineTracer {
       let bestTurn = this.bend;
       let to: Pt = end;
       for (const id of this.index.around(end, JOIN)) {
-        if (used.has(id) || !this.alike(like, id)) continue;
+        // not onto the edge of a bar or box it runs up to
+        if (used.has(id) || !this.alike(like, id) || (!shape && this.closed(id))) continue;
         const s = this.page.segs[id];
         const ends: [Pt, Pt][] = [[{ x: s.x1, y: s.y1 }, { x: s.x2, y: s.y2 }], [{ x: s.x2, y: s.y2 }, { x: s.x1, y: s.y1 }]];
         for (const [a, b] of ends) {
@@ -163,11 +171,11 @@ export class LineTracer {
    * the edge of a crosswalk bar) is passed over. CAD stretches or cuts the dash
    * at either end, so an odd one may close the line.
    */
-  private dashes(own: Run, seed: number, taken: Set<number>): Pt[] | null {
+  private dashes(own: Run, seed: number, taken: Set<number>): { points: Pt[]; gap: number; dash: number } | null {
     if (own.length > MAX_DASH * 2 || own.length < 1) return null;
     const mine = new Set(taken);
     const back = [...own.points].reverse();
-    let best: { points: Pt[]; runs: number; gap: number } | null = null;
+    let best: { points: Pt[]; runs: number; gap: number; dash: number } | null = null;
     for (const [there, away] of [[own.points, back], [back, own.points]]) {
       const near = this.inLine(there, seed, mine, MAX_DASH * GAP_DASHES, 0).slice(0, 6);
       for (const first of near) {
@@ -186,10 +194,87 @@ export class LineTracer {
         const whole = [own, ...a, ...b].filter((r) => r.length <= dash * 1.25 + 0.5 && r.length >= dash * 0.75 - 0.5).length;
         if (runs < 3 || whole < 2 || whole < runs - 2) continue;
         if (best && (best.runs > runs || (best.runs === runs && best.gap <= first.gap))) continue;
-        best = { runs, gap: first.gap, points: [...b.flatMap((r) => r.points).reverse(), ...there, ...a.flatMap((r) => r.points)] };
+        best = { runs, dash, gap: first.gap, points: [...b.flatMap((r) => r.points).reverse(), ...there, ...a.flatMap((r) => r.points)] };
       }
     }
-    return best?.points ?? null;
+    return best;
+  }
+
+  /**
+   * Where a broken line reaches past its last dash: the start of the solid line
+   * that takes over, or the line across its way (a limit line, a crosswalk, a
+   * match line), if that is no further than one gap. Before a solid line CAD may
+   * leave out the last dash, so that one is looked for over two. Null when
+   * nothing is there.
+   */
+  private meets(points: Pt[], like: number, { gap, dash }: { gap: number; dash: number }): Pt | null {
+    const reach = gap * 1.2;
+    const end = points[points.length - 1];
+    const way = heading(points);
+    const [ux, uy] = [Math.cos(way), Math.sin(way)];
+    let best: Pt | null = null;
+    let bestD = reach;
+    const solid = this.inLine(points, like, new Set(), gap * 2, 0.05).find((f) => {
+      if (f.run.length <= dash * 1.25 + 0.5) return false;
+      const to = f.run.points[0];
+      // the further off, the straighter on it has to lie; a crosswalk there ends it
+      const off = Math.abs(turn(way, Math.atan2(to.y - end.y, to.x - end.x)));
+      return (f.gap <= reach || off < 0.1) && !this.barred(end, to, like);
+    });
+    if (solid) [best, bestD] = [solid.run.points[0], solid.gap];
+    const own = this.page.segs[like];
+    const tried = new Set<number>();
+    for (let along = 0; along <= bestD + 6; along += 6) {
+      for (const id of this.index.around({ x: end.x + ux * along, y: end.y + uy * along }, 6)) {
+        if (tried.has(id)) continue;
+        tried.add(id);
+        const s = this.page.segs[id];
+        // thin background linework is not striping
+        const q = this.page.paths[s.path];
+        // (a match line is often a long filled bar)
+        if (own.stroked && s.lineWidth < own.lineWidth * 0.9 && !(s.filled && Math.hypot(q.x1 - q.x0, q.y1 - q.y0) > MATCH)) continue;
+        const [dx, dy] = [s.x2 - s.x1, s.y2 - s.y1];
+        const den = ux * dy - uy * dx;
+        // across, not alongside
+        if (Math.abs(den) < 0.35 * Math.hypot(dx, dy) || !den) continue;
+        const d = ((s.x1 - end.x) * dy - (s.y1 - end.y) * dx) / den;
+        const at = ((s.x1 - end.x) * uy - (s.y1 - end.y) * ux) / den;
+        if (d < -JOIN || d >= bestD || at < -0.001 || at > 1.001 || !this.barrier(id)) continue;
+        if (d < JOIN) return null; // there already
+        [best, bestD] = [{ x: end.x + ux * d, y: end.y + uy * d }, d];
+      }
+    }
+    return best;
+  }
+
+  /** Crosswalk bars (closed outlines) stand right at a, on or beside the way to b. */
+  private barred(a: Pt, b: Pt, like: number): boolean {
+    const len = dist(a, b);
+    for (let along = 2; along < Math.min(len, 10); along += 4) {
+      const p = { x: a.x + ((b.x - a.x) * along) / len, y: a.y + ((b.y - a.y) * along) / len };
+      for (const id of this.index.around(p, 7)) {
+        const s = this.page.segs[id];
+        if (s.stroked && s.lineWidth >= this.page.segs[like].lineWidth * 0.9 && this.closed(id) && Math.hypot(s.x2 - s.x1, s.y2 - s.y1) > SPECK * 1.4) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Long enough to end a line, and neither lettering nor a callout's leader. */
+  private barrier(id: number): boolean {
+    const s = this.page.segs[id];
+    const line: Pt[] = [{ x: s.x1, y: s.y1 }, { x: s.x2, y: s.y2 }];
+    const used = new Set([id]);
+    this.extend(line, used, id);
+    line.reverse();
+    this.extend(line, used, id);
+    if (this.run(line).length < SPECK * 1.4 || (this.closed(id) && used.size > 8)) return false;
+    return ![line[0], line[line.length - 1]].some((p) =>
+      [...this.index.around(p, 1)].some((n) => {
+        const q = this.page.paths[this.page.segs[n].path];
+        return this.page.segs[n].filled && Math.hypot(q.x1 - q.x0, q.y1 - q.y0) < SPECK;
+      }),
+    );
   }
 
   /** Dash after dash beyond the end of `points`, in step with `dash` and `gap`. */
@@ -236,9 +321,9 @@ export class LineTracer {
         this.extend(line, ids, like);
         // the near end must be an end: not the middle of something longer
         const before = [b, a];
-        const n = ids.size;
         this.extend(before, ids, like);
-        if (ids.size > n) continue;
+        // (a speck left at the end by the plotter aside)
+        if (this.run(before.slice(1)).length > 0.5) continue;
         out.push({ run: this.run(line), gap, ids });
       }
     }

@@ -70,8 +70,17 @@ is('a callout circle over a dash does not draw it in', page(...lane, [arc(535, 5
 is('the last dash may be stretched', page(...short, [[[305, 500], [335, 500]]])(105, 500), 235, 2, 1);
 const into = [[[[300, 500], [600, 500]]], ...dashes((s) => [608 + s, 500], 500, 20, 50).map((d) => [d])];
 is('a solid line ends where a broken one begins', page(...into)(400, 500), 300, 2);
-is('and the broken one where the solid one ends', page(...into)(615, 500), 7 * 70 + 10, 2, 1);
+is('and the broken one where the solid one ends, the gap between included', page(...into)(615, 500), 7 * 70 + 8 + 10, 2, 1);
 check('a callout arrowhead gives way to the stripe', near(length(page([[[100, 100], [400, 100]]], [[[200, 102], [198, 108], [202, 108], [200, 102]], { fill: '#000000' }])(200, 103)), 300));
+// the blank after the last dash counts, up to the line it runs into
+is('up to a limit line across the way', page(...short, [[[298, 460], [298, 540]], { w: 2 }])(105, 500), 198, 2);
+is('up to a match line plotted as a filled bar', page(...short, [[[298, 420], [298, 580], [302, 580], [302, 420], [298, 420]], { fill: '#000000' }])(105, 500), 198, 2);
+is('not to one further off than a gap', page(...short, [[[330, 460], [330, 540]], { w: 2 }])(105, 500), 178, 2);
+is('not to a thin line of the background', page(...short, [[[298, 460], [298, 540]], { w: 0.3 }])(105, 500), 178, 2);
+is("not to a callout's leader", page(...short, [[[298, 460], [298, 510]]], [[[298, 510], [296, 516], [300, 516], [298, 510]], { fill: '#000000' }])(105, 500), 178, 2);
+is('to a solid line straight on, one dash left out', page(...short, [[[323, 500], [600, 500]]])(105, 500), 223, 2);
+is('a dash touching a crosswalk bar stops there', page(...short, [[[278, 500], [318, 503], [317, 515], [277, 512], [278, 500]]])(105, 500), 178, 2);
+is('a speck on the end of a dash does not hide it', page(...short, [[[141, 500], [140.9, 500.1]]])(105, 500), 178, undefined, 0.2);
 // the two settings
 const gappy = [[[[100, 100], [400, 100]]], [[[430, 100], [800, 100]]]];
 is('a wider gap is crossed when allowed', pageWith({ gap: 35 }, ...gappy)(200, 100), 700, 2);
