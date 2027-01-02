@@ -194,7 +194,8 @@ function onPointerDown(e: PointerEvent): void {
       if (m.page === state.pageNum) {
         const plus = e.target.closest('.add-vtx');
         const vtx = e.target.closest('.vtx');
-        if (plus) beginDrag(m, Number(plus.getAttribute('data-after')) + 1, e, true);
+        if (vtx && (IS_MAC ? e.metaKey : e.ctrlKey)) deleteVertex(m, Number(vtx.getAttribute('data-idx')));
+        else if (plus) beginDrag(m, Number(plus.getAttribute('data-after')) + 1, e, true);
         else beginDrag(m, vtx ? Number(vtx.getAttribute('data-idx')) : null, e);
       }
     }
@@ -290,6 +291,19 @@ function onPointerDown(e: PointerEvent): void {
       emit();
       break;
   }
+}
+
+/** Ctrl+click on a vertex: take it out, while enough are left for the shape. */
+function deleteVertex(m: Markup, index: number): void {
+  if (m.type === 'angle') return hint('An angle needs all 3 of its points');
+  const least = m.type === 'length' ? 2 : 3;
+  if (m.points.length <= least) return hint(`${m.label} needs at least ${least} points · press Delete to remove all of it`);
+  pushUndo({ points: [{ id: m.id, points: m.points.map((p) => ({ ...p })) }] });
+  m.points.splice(index, 1);
+  syncUpsertMarkup(m);
+  renderMarkups();
+  emit();
+  hint('Vertex deleted · Ctrl+Z to undo');
 }
 
 /**

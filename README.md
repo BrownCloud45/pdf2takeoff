@@ -274,6 +274,7 @@ showing where the engine's scan and OCR paths still fall short.
 | Double-click or `Enter` | finish a measurement |
 | `Backspace` | remove last vertex while drawing |
 | `Delete` | remove the selected markups |
+| `Ctrl`+click a vertex (`Cmd` on a Mac) | delete that vertex of the selected measurement |
 | `Shift`+click | add a markup to the selection, or take it out |
 | `Ctrl/Cmd+C` / `Ctrl/Cmd+V` | copy the selected markups / paste at the pointer, on any page |
 | `Ctrl/Cmd+Z` | undo: placed, moved, pasted or deleted markups |
