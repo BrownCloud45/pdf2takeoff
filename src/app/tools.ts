@@ -2,7 +2,7 @@
 // Click geometry comes in as SVG overlay events, converted to PDF space.
 
 import { state, emit, subscribe, nextId, type Pt, type Markup, type ScaleCheck, defaultLabel, distPt, calibrationForMarkup, metersPerPtForRatioOn, ratioOn } from './state';
-import { openScanReview, isDoubtful } from './scanreview';
+import { openScanReview } from './scanreview';
 import { eventToView, viewToPdf, isTypingTarget, getPageTextItems, getPageVector, getPageAnnotations, getPdfDoc, getFillLayers } from './viewer';
 import { fillMergesRooms, NOT_A_ROOM_NAME } from '../engine/cad-layers';
 import { dimensionScale, shxWords, checkAgainstDimensions, type DimensionScale } from '../engine/dimensions';
@@ -464,56 +464,33 @@ async function runFill(p: Pt): Promise<void> {
 }
 
 async function runScan(p: Pt): Promise<void> {
-  const t0 = performance.now();
-  const result = await scanForSimilar(state.pageNum, p, scanDeps);
+  const page = state.pageNum;
+  const result = await scanForSimilar(page, p, scanDeps, { all: true });
   if ('error' in result) {
     hint(result.error);
     return;
   }
-  const ms = Math.round(performance.now() - t0);
-  const hits = result.hits;
-  if (hits.length < 2) {
-    hint(
-      result.provider === 'detector'
-        ? 'Detector found fewer than 2 symbols; click directly on a symbol type you want counted'
-        : 'No repeats found; click a smaller, isolated symbol that repeats on the page',
-    );
+  if (result.hits.length < 2) {
+    hint('No repeats found; click a smaller, isolated symbol that repeats on the page');
     return;
   }
-  const fallbackLabel = state.activePreset?.type === 'count' ? state.activePreset.label : 'Scanned symbol';
-  // review first: every hit is proposed as 'check' and the card asks a person
-  const added: Markup[] = [];
-  const doubtful = new Set<string>();
-  let example: string | null = null;
-  let nearest = Infinity;
-  for (const hit of hits) {
-    const scanned: Markup = {
-      id: nextId('mk'),
-      page: state.pageNum,
-      type: 'count',
-      layer: getActiveLayer() !== DEFAULT_LAYER ? getActiveLayer() : undefined,
-      label: hit.label ?? fallbackLabel,
-      ...styleFor('count', hit.label ?? fallbackLabel),
-      points: [{ x: hit.x, y: hit.y }],
-      createdAt: Date.now(),
-      status: 'check',
-    };
-    state.markups.push(scanned);
-    syncUpsertMarkup(scanned);
-    added.push(scanned);
-    if (isDoubtful(hit, result.provider)) doubtful.add(scanned.id);
-    const d = Math.hypot(hit.x - p.x, hit.y - p.y);
-    if (d < nearest) {
-      nearest = d;
-      example = scanned.id; // the one that was clicked gets the halo
-    }
-  }
-  pushUndo({ remove: added.map((m) => m.id) });
+  const label = state.activePreset?.type === 'count' ? state.activePreset.label : 'Scanned symbol';
+  const layer = getActiveLayer() !== DEFAULT_LAYER ? getActiveLayer() : undefined;
+  const ids: string[] = [];
+  pushUndo({ remove: ids });
   setTool('pan');
-  openScanReview(added, doubtful, ms, example);
-  renderMarkups();
+  // review first: every hit is proposed as 'check' and the card asks a person
+  const n = openScanReview(
+    {
+      hits: result.hits,
+      box: result.template && { page, ...result.template },
+      make: (hit, name) => ({ id: nextId('mk'), page, type: 'count', layer, label: name, ...styleFor('count', name), points: [{ x: hit.x, y: hit.y }], createdAt: Date.now(), status: 'check' }),
+      undoIds: ids,
+    },
+    label,
+  );
   emit();
-  if ((hits[0].label ?? fallbackLabel) === 'Scanned symbol') hint(`Scan found ${hits.length} matches in ${ms} ms; click "Scanned symbol" on the card to name them`);
+  hint(`Scan counted ${n} like the outlined one · too many or too few? Move the Tolerance slider${label === 'Scanned symbol' ? ', and click "Scanned symbol" on the card to name them' : ''}`);
 }
 
 function finishDraft(): void {

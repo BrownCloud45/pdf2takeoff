@@ -82,7 +82,7 @@ function centroid(pts: Pt[]): Pt {
  * aren't doubtful (drawn plainly although they are still 'check'), the hit
  * that was clicked (a halo) and the hit under review (a ring).
  */
-export const scanStyle = { quiet: new Set<string>(), example: null as string | null, reviewing: null as string | null, hidden: new Set<string>() };
+export const scanStyle = { quiet: new Set<string>(), example: null as string | null, reviewing: null as string | null, hidden: new Set<string>(), /** What was clicked, outlined while the card is open. */ box: null as { page: number; x0: number; y0: number; x1: number; y1: number } | null };
 const HUMAN = '#9a5218'; // a person decides
 const HALO = '#4fd0c6';
 
@@ -95,6 +95,24 @@ export function countNumberFor(m: Markup): number {
 
 export function renderMarkups(): void {
   markupsLayer.replaceChildren();
+  if (scanStyle.box && scanStyle.box.page === state.pageNum) {
+    const a = pdfToView({ x: scanStyle.box.x0, y: scanStyle.box.y0 });
+    const b = pdfToView({ x: scanStyle.box.x1, y: scanStyle.box.y1 });
+    const pad = 2;
+    markupsLayer.append(
+      el('rect', {
+        class: 'scan-box',
+        x: Math.min(a.x, b.x) - pad,
+        y: Math.min(a.y, b.y) - pad,
+        width: Math.abs(a.x - b.x) + 2 * pad,
+        height: Math.abs(a.y - b.y) + 2 * pad,
+        fill: 'none',
+        stroke: HUMAN,
+        'stroke-width': 1.5,
+        'stroke-dasharray': '4 2',
+      }),
+    );
+  }
   // a selected quantity row keeps its markups bright and fades the rest
   markupsLayer.classList.toggle('focusing', state.focusLabel !== null);
   const page = state.pageNum;

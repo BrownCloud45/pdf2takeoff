@@ -1,4 +1,4 @@
-// Tier-2 scan host adapter for Node: the headless twin of src/app/onnx-detector.ts.
+// Tier-2 scan host adapter for Node: the browser app does not use one.
 // Loads `symbols.json` + the model file from a local directory and wraps an
 // onnxruntime-web session (its Node entry runs the WASM backend without a
 // browser, so no extra dependency is installed) in the engine's

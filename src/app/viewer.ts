@@ -43,10 +43,11 @@ export let previewLayer: SVGGElement;
 
 export let onFirstRender: (() => void) | null = null;
 
-/** Zoom only stops at multiples of a tenth. */
-const STEPS = 10;
-const ZOOM_STEP = 1 / STEPS;
-const MIN_ZOOM = ZOOM_STEP;
+/** One step of zoom; Ctrl+scroll takes bigger ones and Shift+scroll smaller. */
+const ZOOM_STEP = 0.1;
+const BIG_STEP = 0.2;
+const SMALL_STEP = 0.05;
+const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 16;
 const MAX_CANVAS_PIXELS = 2.5e7;
 
@@ -262,9 +263,9 @@ export function fitWidth(): void {
   emit();
 }
 
-/** The largest step that still fits. */
+/** The largest whole step that still fits. */
 export function zoomToFit(z: number): number {
-  return clampZoom(Math.floor(z * STEPS + 1e-6) / STEPS);
+  return clampZoom(Math.floor(z / ZOOM_STEP + 1e-6) * ZOOM_STEP);
 }
 
 /** One step in (1) or out (-1). */
@@ -277,11 +278,11 @@ export function setZoom(z: number): void {
   emit();
 }
 
-export function zoomAt(clientX: number, clientY: number, steps: number): void {
+export function zoomAt(clientX: number, clientY: number, by: number): void {
   const cr = scrollEl.getBoundingClientRect();
   const cx = clientX - cr.left;
   const cy = clientY - cr.top;
-  const z2 = clampZoom(state.zoom + steps * ZOOM_STEP);
+  const z2 = clampZoom(state.zoom + by);
   if (z2 === state.zoom) return;
   const ratio = z2 / state.zoom;
   const contentX = scrollEl.scrollLeft + cx;
@@ -294,7 +295,7 @@ export function zoomAt(clientX: number, clientY: number, steps: number): void {
 }
 
 function clampZoom(z: number): number {
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(z * STEPS) / STEPS));
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(z / SMALL_STEP) / Math.round(1 / SMALL_STEP)));
 }
 
 function applyLayoutSize(): void {
@@ -619,6 +620,7 @@ const TRAVEL = 100;
 
 function bindWheel(): void {
   let turned = 0; // steps' worth of turning not yet used
+  let stepWas = ZOOM_STEP;
   scrollEl.addEventListener(
     'wheel',
     (e) => {
@@ -627,14 +629,16 @@ function bindWheel(): void {
       // holding Shift makes some browsers report the wheel as sideways
       const delta = e.deltaY || e.deltaX;
       if (!delta) return;
-      const amount = Math.abs(delta) >= NOTCH ? 1 : Math.abs(delta) / TRAVEL;
-      if (Math.sign(-delta) !== Math.sign(turned)) turned = 0;
-      // one notch is one step; with Shift it takes two
-      turned += Math.sign(-delta) * amount * (e.shiftKey ? 0.5 : 1);
+      const notch = Math.abs(delta) >= NOTCH;
+      // browsers report a pinch on a trackpad as Ctrl with small turns: that keeps the normal step
+      const step = e.shiftKey ? SMALL_STEP : e.ctrlKey && notch ? BIG_STEP : ZOOM_STEP;
+      if (Math.sign(-delta) !== Math.sign(turned) || step !== stepWas) turned = 0;
+      stepWas = step;
+      turned += Math.sign(-delta) * (notch ? 1 : Math.abs(delta) / TRAVEL);
       const steps = Math.trunc(turned + Math.sign(turned) * 1e-6);
       if (!steps) return;
       turned = 0;
-      zoomAt(e.clientX, e.clientY, steps);
+      zoomAt(e.clientX, e.clientY, steps * step);
     },
     { passive: false },
   );

@@ -66,7 +66,7 @@
 // measure that is local (one concentrated same-sign blob of difference
 // against diffuse edge noise), not a finer grid.
 
-import type { Pt } from './types.ts';
+import type { Pt, ScanHit } from './types.ts';
 import type { RasterPage } from './ports.ts';
 import type { ScanResult } from './types.ts';
 import { estimateStrokeWidth, removeLines } from './line-removal.ts';
@@ -159,6 +159,8 @@ export interface CvScanOptions {
    * the click lands in.
    */
   textBoxes?: TextBox[];
+  /** Return every candidate with how far off it is (ScanHit.diff) instead of the hits under the threshold. */
+  all?: boolean;
   /** Diagnostic sink (the distance distribution, expansion rounds). */
   trace?: (event: string, data: Record<string, unknown>) => void;
 }
@@ -224,6 +226,8 @@ interface Variant {
 interface Pass {
   template?: Component;
   hits: Pt[];
+  /** Every candidate against the clicked symbol (`all`). */
+  all?: ScanHit[];
   report?: CvReport;
 }
 
@@ -295,13 +299,20 @@ export function cvScan(raster: RasterPage, clicked: Pt, opts: CvScanOptions = {}
     matchDist,
     expand: opts.expand ?? true,
     lookAlike: opts.lookAlike ?? true,
+    all: opts.all ?? false,
     trace: opts.trace,
   };
 
+  const boxOf = (c: Component) => {
+    const s = c.shape ?? c;
+    const a = raster.toPdf(s.x0, s.y0);
+    const b = raster.toPdf(s.x1 + 1, s.y1 + 1);
+    return { x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) };
+  };
   const finish = (pass: Pass, note: string, report?: LineRemovalReport): ScanResult => {
     if (!pass.template) return { error: 'that symbol is too small or part of a large structure; try a smaller, isolated symbol' };
     // stable numbering: reading order, rows then columns
-    const hits = pass.hits.slice().sort((a, b) => (Math.abs(b.y - a.y) > 8 ? b.y - a.y : a.x - b.x));
+    const hits = (pass.all ?? pass.hits).slice().sort((a, b) => (Math.abs(b.y - a.y) > 8 ? b.y - a.y : a.x - b.x));
     const cv = pass.report;
     if (cv && textBoxesMasked) cv.textBoxesMasked = textBoxesMasked;
     return {
@@ -309,6 +320,7 @@ export function cvScan(raster: RasterPage, clicked: Pt, opts: CvScanOptions = {}
       provider: 'cv',
       templatePx: pass.template.shape?.count ?? pass.template.count,
       note,
+      ...(opts.all ? { template: boxOf(pass.template) } : {}),
       ...(report ? { lineRemoval: report } : {}),
       ...(cv ? { cv } : {}),
     };
@@ -448,6 +460,7 @@ interface Matcher {
   matchDist: 'auto' | number;
   expand: boolean;
   lookAlike: boolean;
+  all: boolean;
   trace?: CvScanOptions['trace'];
 }
 
@@ -593,6 +606,7 @@ function analyse(m: Matcher, mask: Uint8Array, px: number, py: number, clickRadi
   const templates: Component[] = [template];
   score(cands, variantsOf(ts, m.dihedral), 0, m.lookAlike);
   for (const k of cands) k.d0 = k.d;
+  const all = m.all ? allOf(cands, template, ts, m) : undefined;
 
   // 2. the threshold, read off the distribution when asked to
   let thr: number;
@@ -660,7 +674,117 @@ function analyse(m: Matcher, mask: Uint8Array, px: number, py: number, clickRadi
     templates: templates.length,
     ...(stopped ? { expansionStopped: stopped } : {}),
   };
-  return { template, hits: hits.map((k) => m.raster.toPdf(k.s.cx, k.s.cy)), report };
+  return { template, hits: hits.map((k) => m.raster.toPdf(k.s.cx, k.s.cy)), all, report };
+}
+
+/** Grid the outlines are compared on for `all`. */
+const INK = 40;
+/** Distance (cells) ink may stray on average and at worst at the loosest: twice 5% of the diagonal, and three times that. */
+const STRAY_MEAN = 0.1 * INK * Math.SQRT2;
+const STRAY_MAX = 3 * STRAY_MEAN;
+/** Size ratio taken as the loosest worth showing, as in the vector tier (1.6 squared). */
+const SIZE_LOOSEST = 2 * Math.log(1.6);
+
+/** Where a shape has ink, and how far each cell is from it, over its bounding box stretched to a square. */
+interface Ink {
+  on: number[];
+  far: Float32Array;
+}
+
+function inkOf(c: Component, s: Shape, labels: Int32Array, w: number): boolean[] {
+  const grid: boolean[] = new Array(INK * INK).fill(false);
+  const kx = INK / (s.x1 - s.x0 + 1);
+  const ky = INK / (s.y1 - s.y0 + 1);
+  for (let y = s.y0; y <= s.y1; y++) {
+    for (let x = s.x0; x <= s.x1; x++) {
+      if (labels[y * w + x] !== c.label) continue;
+      // a pixel may cover several cells, or share one
+      const i1 = Math.max(Math.floor((y - s.y0) * ky) + 1, Math.ceil((y - s.y0 + 1) * ky - 1e-6));
+      const j1 = Math.max(Math.floor((x - s.x0) * kx) + 1, Math.ceil((x - s.x0 + 1) * kx - 1e-6));
+      for (let i = Math.floor((y - s.y0) * ky); i < i1; i++) for (let j = Math.floor((x - s.x0) * kx); j < j1; j++) grid[i * INK + j] = true;
+    }
+  }
+  return grid;
+}
+
+/** Distance of every cell to the nearest ink, by two sweeps (straight steps 1, diagonal 1.41). */
+function measured(grid: boolean[]): Ink {
+  const far = new Float32Array(INK * INK).fill(1e6);
+  const on: number[] = [];
+  grid.forEach((ink, k) => {
+    if (!ink) return;
+    far[k] = 0;
+    on.push(k);
+  });
+  const sweep = (from: number, step: number) => {
+    for (let n = 0, k = from; n < INK * INK; n++, k += step) {
+      const i = Math.floor(k / INK);
+      const j = k - i * INK;
+      const i2 = i - step;
+      const j2 = j - step;
+      const row = i2 >= 0 && i2 < INK;
+      if (row) far[k] = Math.min(far[k], far[i2 * INK + j] + 1);
+      if (j2 >= 0 && j2 < INK) far[k] = Math.min(far[k], far[k - step] + 1);
+      if (row && j > 0) far[k] = Math.min(far[k], far[i2 * INK + j - 1] + Math.SQRT2);
+      if (row && j < INK - 1) far[k] = Math.min(far[k], far[i2 * INK + j + 1] + Math.SQRT2);
+    }
+  };
+  sweep(0, 1);
+  sweep(INK * INK - 1, -1);
+  return { on, far };
+}
+
+/** How far the ink of one strays from the other's, 1 at the loosest. */
+function stray(a: Ink, b: Ink): number {
+  let sum = 0;
+  let max = 0;
+  for (const k of a.on) {
+    const d = b.far[k];
+    sum += d;
+    if (d > max) max = d;
+  }
+  return Math.max(max / STRAY_MAX, sum / Math.max(1, a.on.length) / STRAY_MEAN);
+}
+
+/** Every candidate's difference to the clicked symbol, 0 to 1, size included; turned only, and mirrored too. */
+function allOf(cands: Candidate[], template: Component, ts: Shape, m: Matcher): ScanHit[] {
+  const grid = inkOf(template, ts, m.labels, m.w);
+  const n = INK - 1;
+  const views: { from: (i: number, j: number) => number; swap: boolean; mirrored: boolean }[] = [
+    { from: (i, j) => i * INK + j, swap: false, mirrored: false },
+    { from: (i, j) => (n - i) * INK + (n - j), swap: false, mirrored: false },
+    { from: (i, j) => (n - j) * INK + i, swap: true, mirrored: false },
+    { from: (i, j) => j * INK + (n - i), swap: true, mirrored: false },
+    { from: (i, j) => i * INK + (n - j), swap: false, mirrored: true },
+    { from: (i, j) => (n - i) * INK + j, swap: false, mirrored: true },
+    { from: (i, j) => j * INK + i, swap: true, mirrored: true },
+    { from: (i, j) => (n - j) * INK + (n - i), swap: true, mirrored: true },
+  ];
+  const variants = views.map((v) => ({ ...v, ink: measured(grid.map((_, k) => grid[v.from(Math.floor(k / INK), k % INK)])) }));
+  const diag = (s: Shape) => Math.hypot(s.x1 - s.x0 + 1, s.y1 - s.y0 + 1);
+  const out: ScanHit[] = [];
+  for (const { c, s } of cands) {
+    const at = m.raster.toPdf((s.x0 + s.x1 + 1) / 2, (s.y0 + s.y1 + 1) / 2);
+    if (c === template) {
+      out.push({ ...at, score: 1, diff: 0, diffMirrored: 0 });
+      continue;
+    }
+    const size = Math.abs(Math.log(diag(s) / diag(ts))) / SIZE_LOOSEST;
+    if (size > 1) continue;
+    let diff = Infinity;
+    let diffMirrored = Infinity;
+    let ink: Ink | null = null;
+    for (const v of variants) {
+      const aspect = Math.abs(Math.log((v.swap ? 1 / ts.aspect : ts.aspect) / s.aspect)) / ASPECT_BAND;
+      if (aspect > 1) continue;
+      ink ??= measured(inkOf(c, s, m.labels, m.w));
+      const d = Math.max(size, aspect, stray(v.ink, ink), stray(ink, v.ink));
+      if (!v.mirrored) diff = Math.min(diff, d);
+      diffMirrored = Math.min(diffMirrored, d);
+    }
+    if (diffMirrored <= 1) out.push({ ...at, score: 1 - diffMirrored, diff, diffMirrored });
+  }
+  return out;
 }
 
 /** Lower every candidate's distance by its best match against one template's variants. */

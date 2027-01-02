@@ -972,25 +972,38 @@ body.landing .measuring-pill {
   color: var(--faint);
 }
 
-.scan-card .chk {
+.scan-tol {
+  display: grid;
+  gap: 2px;
+  width: 130px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.scan-tol label {
+  display: flex;
+  justify-content: space-between;
+}
+.scan-tol output {
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.scan-tol input {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--action);
+}
+.scan-flip {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 5px 10px;
-  border-radius: 999px;
-  background: var(--human-soft);
-  color: var(--human);
-  font-size: 13px;
-  font-weight: 500;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-dim);
 }
-
-.scan-card .chk i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  border: 2px solid currentColor;
+.scan-flip input {
+  margin: 0;
+  accent-color: var(--action);
 }
-
 .scan-card .acts {
   display: flex;
   gap: 6px;
@@ -1000,6 +1013,10 @@ body.landing .measuring-pill {
 /* the page strip takes the bottom of the canvas: float the pills above it */
 #workspace:has(#pageStrip:not(.hidden)) :is(.zoom-pill, .scan-card) {
   bottom: 112px;
+}
+/* wide enough now to reach the zoom pill: it sits above it */
+#workspace .scan-card {
+  margin-bottom: 46px;
 }
 
 /* ---------- start page: the take-off list ---------- */

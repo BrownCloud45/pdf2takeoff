@@ -2,17 +2,10 @@
 // count markup marked 'check' (so it round-trips in the PDF as needing a
 // look), and a card over the canvas offers Keep all, Review and Undo.
 //
-// Doubtful hits, per provider, from what each one's score means:
-//   detector (ONNX)  the detector's own confidence: under 0.5 is doubtful
-//   vector           exact matches on the drawing's own geometry (score 1):
-//                    none are doubtful
-//   cv               no per-hit score reaches the app (the template match
-//                    keeps its distances to itself): none are doubtful, and
-//                    Review steps through every hit instead
-// Keep all confirms the hits that aren't doubtful; doubtful ones stay
-// 'check' and keep their human-signal ring until someone looks. Dismissing
-// the card (Esc, another tool) decides nothing: the plain hits go back to
-// unmarked, as scans were before, and the doubtful ones stay flagged.
+// The scan hands over everything that resembles the clicked symbol, each with
+// how far off it is; the Tolerance slider decides how many of those are
+// counted, live. Dismissing the card (Esc, another tool) decides nothing: the
+// hits go back to unmarked, as counts placed by hand are.
 
 import { styleFor } from './itemstyle';
 import { state, emit, subscribe, type Markup } from './state';
@@ -22,23 +15,43 @@ import { pdfToView, viewSize, isTypingTarget } from './viewer';
 import type { ScanHit } from '../engine/types';
 import { noteScanKept } from './nudge';
 
-type Provider = 'cv' | 'detector' | 'vector';
-
 interface Session {
   ids: string[];
-  doubtful: Set<string>;
   label: string;
-  ms: number;
+  found: Found;
+  /** Markup of each candidate that is counted, by its place in found.hits. */
+  placed: Map<number, string>;
+  /** Candidates a person removed: they stay out whatever the tolerance. */
+  removed: Set<number>;
   /** Review mode: the hits being stepped through, and where we are. */
   review: { ids: string[]; at: number } | null;
 }
 
+/** Everything on the sheet that resembles the clicked symbol, for the tolerance to choose from. */
+export interface Found {
+  hits: ScanHit[];
+  box?: { page: number; x0: number; y0: number; x1: number; y1: number };
+  make: (hit: ScanHit, label: string) => Markup;
+  /** The undo step's list, kept in step with what is counted. */
+  undoIds: string[];
+}
+
+const KEY = 'p2t-scan-tolerance';
+const MIRROR_KEY = 'p2t-scan-mirrored';
+const DEFAULT_TOLERANCE = 20;
+const stored = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null; // storage blocked: just not remembered
+  }
+};
+let tolerance = Math.min(100, Math.max(5, Number(stored(KEY)) || DEFAULT_TOLERANCE));
+let mirrored = stored(MIRROR_KEY) === 'on';
+const within = (h: ScanHit): boolean => ((mirrored ? h.diffMirrored : h.diff) ?? 0) <= tolerance / 100 + 1e-9;
+
 let session: Session | null = null;
 const $ = (id: string) => document.getElementById(id)!;
-
-export function isDoubtful(hit: ScanHit, provider: Provider): boolean {
-  return provider === 'detector' && (hit.score ?? 1) < 0.5;
-}
 
 const live = (): Markup[] => (session ? state.markups.filter((m) => session!.ids.includes(m.id)) : []);
 
@@ -47,19 +60,71 @@ function update(m: Markup, status: Markup['status']): void {
   syncUpsertMarkup(m);
 }
 
-/** Open the card for a scan's freshly added hits (markups already in state). */
-export function openScanReview(hits: Markup[], doubtful: Set<string>, ms: number, exampleId: string | null): void {
+/** Count what the tolerance lets in, and open the card. */
+export function openScanReview(found: Found, label: string): number {
   if (session) dismiss();
-  session = { ids: hits.map((m) => m.id), doubtful, label: hits[0]?.label ?? '', ms, review: null };
-  scanStyle.quiet = new Set(hits.filter((m) => !doubtful.has(m.id)).map((m) => m.id));
-  scanStyle.example = exampleId;
+  session = { ids: [], label, review: null, found, placed: new Map(), removed: new Set() };
+  scanStyle.quiet = new Set();
+  scanStyle.box = found.box ?? null;
+  choose();
+  const clicked = found.hits.findIndex((h) => h.diff === 0 && h.score === 1);
+  scanStyle.example = session.placed.get(clicked) ?? null;
   scanStyle.reviewing = null;
   render();
   renderMarkups();
+  return session.ids.length;
+}
+
+/** Add and take away counts until they are what the tolerance lets in. */
+function choose(): void {
+  const s = session!;
+  const drop = new Set<string>();
+  s.found.hits.forEach((hit, i) => {
+    const id = s.placed.get(i);
+    const want = within(hit) && !s.removed.has(i);
+    if (want && !id) {
+      const m = s.found.make(hit, s.label);
+      state.markups.push(m);
+      syncUpsertMarkup(m);
+      s.placed.set(i, m.id);
+      scanStyle.quiet.add(m.id);
+    } else if (!want && id) {
+      drop.add(id);
+      s.placed.delete(i);
+      scanStyle.quiet.delete(id);
+      syncDeleteMarkup(id);
+    }
+  });
+  if (drop.size) state.markups = state.markups.filter((m) => !drop.has(m.id));
+  s.ids = [...s.placed.values()];
+  s.found.undoIds.splice(0, Infinity, ...s.ids);
+}
+
+function setTolerance(): void {
+  tolerance = Number(($('scanTolerance') as HTMLInputElement).value);
+  mirrored = ($('scanMirrored') as HTMLInputElement).checked;
+  try {
+    localStorage.setItem(KEY, String(tolerance));
+    localStorage.setItem(MIRROR_KEY, mirrored ? 'on' : 'off');
+  } catch {
+    // storage blocked
+  }
+  if (!session) return;
+  // counts deleted on the sheet itself stay deleted
+  for (const [i, id] of session.placed) {
+    if (state.markups.some((m) => m.id === id)) continue;
+    session.placed.delete(i);
+    session.removed.add(i);
+  }
+  choose();
+  render();
+  renderMarkups();
+  emit();
 }
 
 function close(): void {
   session = null;
+  scanStyle.box = null;
   scanStyle.quiet.clear();
   scanStyle.example = null;
   scanStyle.reviewing = null;
@@ -69,7 +134,7 @@ function close(): void {
 }
 
 function keepAll(): void {
-  for (const m of live()) if (!session!.doubtful.has(m.id)) update(m, 'confirmed');
+  for (const m of live()) update(m, 'confirmed');
   close();
   noteScanKept();
 }
@@ -81,16 +146,16 @@ function undo(): void {
   close();
 }
 
-/** Decide nothing: plain hits back to unmarked, doubtful ones stay flagged. */
+/** Decide nothing: the hits go back to unmarked. */
 export function dismiss(): void {
   if (!session) return;
-  for (const m of live()) if (!session.doubtful.has(m.id) && m.status === 'check') update(m, undefined);
+  for (const m of live()) if (m.status === 'check') update(m, undefined);
   close();
 }
 
 function startReview(): void {
   const s = session!;
-  const ids = (s.doubtful.size ? [...s.doubtful] : s.ids).filter((id) => state.markups.some((m) => m.id === id));
+  const ids = s.ids.filter((id) => state.markups.some((m) => m.id === id));
   if (!ids.length) return keepAll();
   s.review = { ids, at: 0 };
   show();
@@ -127,9 +192,13 @@ function decide(keep: boolean): void {
       state.markups = state.markups.filter((x) => x.id !== id);
       syncDeleteMarkup(id);
       s.ids = s.ids.filter((x) => x !== id);
+      for (const [i, placed] of s.placed) {
+        if (placed !== id) continue;
+        s.placed.delete(i);
+        s.removed.add(i);
+      }
     }
   }
-  s.doubtful.delete(id);
   r.ids.splice(r.at, 1);
   if (!r.ids.length) return keepAll(); // everything looked at: the rest are kept
   r.at = Math.min(r.at, r.ids.length - 1);
@@ -156,17 +225,18 @@ function render(): void {
   $('scanCard').classList.remove('hidden');
   $('scanCount').textContent = String(n);
   $('scanLabel').textContent = s.label;
-  const doubt = [...s.doubtful].filter((id) => s.ids.includes(id)).length;
-  const chk = $('scanCheck');
-  chk.classList.toggle('hidden', !doubt || !!s.review);
-  chk.querySelector('span')!.textContent = `${doubt} to check`;
+  ($('scanTolerance') as HTMLInputElement).value = String(tolerance);
+  ($('scanMirrored') as HTMLInputElement).checked = mirrored;
+  $('scanTolValue').textContent = `${tolerance}%`;
+  for (const id of ['scanTol', 'scanFlip']) $(id).classList.toggle('hidden', !!s.review);
   if (s.review) {
     $('scanMeta').textContent = `Checking ${s.review.at + 1} of ${s.review.ids.length}: Enter keeps, Delete removes`;
     $('scanUndo').textContent = 'Done';
     $('scanReview').textContent = 'Remove';
     $('scanKeep').textContent = 'Keep';
   } else {
-    $('scanMeta').textContent = `found in ${s.ms} ms`;
+    const more = s.found.hits.filter((h, i) => ((mirrored ? h.diffMirrored : h.diff) ?? 0) <= 1 && !s.placed.has(i) && !s.removed.has(i)).length;
+    $('scanMeta').textContent = more > 0 ? `${more} more at a higher tolerance` : 'nothing more at a higher tolerance';
     $('scanUndo').textContent = 'Undo';
     $('scanReview').textContent = 'Review';
     $('scanKeep').textContent = 'Keep all';
@@ -191,6 +261,14 @@ export function initScanReview(): void {
   $('scanKeep').addEventListener('click', () => (session?.review ? decide(true) : keepAll()));
   $('scanReview').addEventListener('click', () => (session?.review ? decide(false) : startReview()));
   $('scanUndo').addEventListener('click', () => (session?.review ? endReview() : undo()));
+
+  $('scanTolerance').addEventListener('input', setTolerance);
+  // or the card's own keys stay silent, as if typing in a field
+  $('scanTolerance').addEventListener('change', () => $('scanTolerance').blur());
+  $('scanMirrored').addEventListener('change', () => {
+    setTolerance();
+    $('scanMirrored').blur();
+  });
 
   // click the label to rename every hit of this scan
   const label = $('scanLabel');

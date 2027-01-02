@@ -160,8 +160,9 @@ const DIHEDRAL: [number, number, number, number][] = [
  * any single point lies beyond `worst`, which returns Infinity (one extra
  * stroke inside an otherwise identical outline must not average away).
  */
-function chamfer(a: Float64Array, b: Float64Array, t: [number, number, number, number], worst: number): number {
+function chamfer(a: Float64Array, b: Float64Array, t: [number, number, number, number], worst: number, far?: { d: number }): number {
   let sum = 0;
+  let top = 0;
   const worst2 = worst * worst;
   for (let i = 0; i < a.length; i += 2) {
     const x = t[0] * a[i] + t[1] * a[i + 1];
@@ -174,8 +175,10 @@ function chamfer(a: Float64Array, b: Float64Array, t: [number, number, number, n
       if (d < best) best = d;
     }
     if (best > worst2) return Infinity;
+    if (best > top) top = best;
     sum += Math.sqrt(best);
   }
+  if (far) far.d = Math.max(far.d, Math.sqrt(top));
   return sum / (a.length / 2);
 }
 
@@ -236,4 +239,83 @@ export function vectorScan(vec: VecPage, clicked: Pt, opts: VectorScanOptions = 
   hits.sort((a, b) => (Math.abs(b.y - a.y) > 8 ? b.y - a.y : a.x - b.x));
   const what = sizes > 1 ? `matching symbol${hits.length === 1 ? '' : 's'} (${sizes} sizes)` : `identical symbol${hits.length === 1 ? '' : 's'}`;
   return { hits, provider: 'vector', note: `vector match · ${hits.length} ${what}` };
+}
+
+/** Symbol sizes tried for the clicked symbol, smallest first: road markings on a large-scale plan outgrow the default. */
+const CLICK_SIZES = [DEFAULT_MAX_SYMBOL_PT, 60, 100];
+/** A click this close (pt) to a symbol's box is on it. */
+const CLICK_PT = 3;
+/** The loosest candidate, in multiples of what vectorScan accepts. */
+const LOOSEST = 2;
+
+/**
+ * Every symbol resembling the clicked one, with how far off it is: 0 the same
+ * shape at the same size, 0.5 the limit vectorScan uses, 1 twice that. Size
+ * counts as difference, and so does filled against hollow. Null when the click
+ * is not on a vector symbol.
+ */
+export function vectorCandidates(vec: VecPage, clicked: Pt): ScanResult | null {
+  let groups: Group[] = [];
+  let tpl: Group | undefined;
+  for (const size of CLICK_SIZES) {
+    groups = groupPaths(vec, size);
+    let best = Infinity;
+    for (const g of groups) {
+      const off = Math.hypot(Math.max(g.x0 - clicked.x, 0, clicked.x - g.x1), Math.max(g.y0 - clicked.y, 0, clicked.y - g.y1));
+      // of two the click is on, the smaller is meant
+      const d = off > 0 ? 1000 + off : Math.hypot(g.x1 - g.x0, g.y1 - g.y0);
+      if (off <= CLICK_PT && d < best) {
+        best = d;
+        tpl = g;
+      }
+    }
+    if (tpl) break;
+  }
+  if (!tpl) return null;
+
+  const tw = tpl.x1 - tpl.x0;
+  const th = tpl.y1 - tpl.y0;
+  const tDiag = Math.hypot(tw, th);
+  if (tDiag <= 0) return null;
+  const tplPts = samples(vec, tpl);
+  const tol = Math.max(0.35, 0.05 * tDiag);
+  const filled = (g: Group) => g.paths.some((i) => vec.paths[i].fill !== undefined);
+  const tFilled = filled(tpl);
+  const hits: ScanHit[] = [];
+  for (const g of groups) {
+    const at = { x: (g.x0 + g.x1) / 2, y: (g.y0 + g.y1) / 2 };
+    if (g === tpl) {
+      hits.push({ ...at, score: 1, diff: 0, diffMirrored: 0 });
+      continue;
+    }
+    const w = g.x1 - g.x0;
+    const h = g.y1 - g.y0;
+    const diag = Math.hypot(w, h);
+    if (diag <= 0) continue;
+    const scale = tDiag / diag;
+    const size = Math.abs(Math.log(scale)) / Math.log(DEFAULT_SIZE_BAND[1]);
+    const fill = filled(g) === tFilled ? 0 : 0.6 * LOOSEST;
+    if (size > LOOSEST) continue;
+    const box = (bw: number, bh: number) => Math.max(Math.abs(w * scale - bw), Math.abs(h * scale - bh)) / SIZE_TOL_PT;
+    const upright = box(tw, th);
+    const turned = box(th, tw);
+    if (Math.min(upright, turned) > LOOSEST) continue;
+    const pts = samples(vec, g, scale);
+    const off = [Infinity, Infinity]; // turned only, and mirrored too
+    DIHEDRAL.forEach((t, i) => {
+      const fit = Math.max(size, fill, t[0] ? upright : turned);
+      const kind = i < 4 ? 0 : 1;
+      if (fit > LOOSEST || fit >= off[0] || fit >= off[kind]) return;
+      const far = { d: 0 };
+      const there = chamfer(tplPts, pts, t, 3 * tol * LOOSEST, far);
+      const back = there <= tol * LOOSEST ? chamfer(pts, tplPts, [t[0], t[2], t[1], t[3]], 3 * tol * LOOSEST, far) : Infinity;
+      const d = Math.max(fit, there / tol, back / tol, far.d / (3 * tol));
+      if (d < off[kind]) off[kind] = d;
+    });
+    const diff = off[0] / LOOSEST;
+    const diffMirrored = Math.min(off[0], off[1]) / LOOSEST;
+    if (diffMirrored <= 1) hits.push({ ...at, score: 1 - diffMirrored, diff, diffMirrored });
+  }
+  hits.sort((a, b) => (Math.abs(b.y - a.y) > 8 ? b.y - a.y : a.x - b.x));
+  return { hits, provider: 'vector', template: { x0: tpl.x0, y0: tpl.y0, x1: tpl.x1, y1: tpl.y1 } };
 }

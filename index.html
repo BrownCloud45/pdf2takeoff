@@ -172,7 +172,11 @@
             <input type="text" class="scan-label-input hidden" id="scanLabelInput" aria-label="Label for this scan" autocomplete="off" />
             <span id="scanMeta"></span>
           </div>
-          <span class="chk hidden" id="scanCheck"><i aria-hidden="true"></i><span></span></span>
+          <div class="scan-tol" id="scanTol">
+            <label for="scanTolerance">Tolerance <output id="scanTolValue"></output></label>
+            <input type="range" id="scanTolerance" min="5" max="100" step="5" title="Lower counts only close copies; higher counts looser ones" />
+          </div>
+          <label class="scan-flip" id="scanFlip" title="Also count mirror images, such as left and right turn arrows"><input type="checkbox" id="scanMirrored" />Mirrored too</label>
           <div class="acts">
             <button type="button" class="btn quiet" id="scanUndo">Undo</button>
             <button type="button" class="btn line" id="scanReview">Review</button>

@@ -65,12 +65,18 @@ export interface ScanHit {
   y: number;
   label?: string; // class name when the provider knows it
   score?: number; // match/confidence 0..1
+  /** Scans asked for `all`: how far this is from the clicked symbol, 0 the same, 1 the loosest worth showing. */
+  diff?: number;
+  /** The same when a mirror image counts as well (never more than `diff`). */
+  diffMirrored?: number;
 }
 
 export type ScanResult =
   | {
       hits: ScanHit[];
       provider: 'cv' | 'detector' | 'vector';
+      /** Scans asked for `all`: the box of the clicked symbol, PDF points. */
+      template?: { x0: number; y0: number; x1: number; y1: number };
       templatePx?: number;
       note?: string;
       truncated?: boolean;
