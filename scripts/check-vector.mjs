@@ -44,6 +44,27 @@ async function vec(bytes) {
   check('sample: dashed door swing flagged', v.segs.some((s) => s.dashed && s.curve));
 }
 
+// a plan view cut off at a match line: what lies beyond it is not there
+{
+  const at = (ops) => {
+    const fn = [];
+    const args = [];
+    for (const [name, a] of ops) [fn.push(OPS[name]), args.push(a ?? null)];
+    return vectorize({ fnArray: fn, argsArray: args }, OPS);
+  };
+  const path = (paint, ...pts) => ['constructPath', [OPS[paint], [pts.flatMap(([x, y], i) => [i ? 1 : 0, x, y])]]];
+  const view = path('endPath', [0, 0], [100, 0], [60, 100], [0, 100]);
+  const line = path('stroke', [10, 50], [300, 50]);
+  const v = at([['save'], ['clip'], view, line, path('stroke', [200, 10], [300, 10]), path('fill', [200, 10], [210, 10], [210, 20]), path('fill', [70, 10], [150, 10], [150, 20]), ['restore'], line]);
+  check('clip: a stroke ends at the edge of the view', near(v.segs[0].x1, 10, 0.001) && near(v.segs[0].x2, 80, 0.001), JSON.stringify(v.segs[0]));
+  check('clip: what is wholly outside is dropped, a fill partly inside is kept whole', v.paths.length === 3 && v.paths[1].x1 === 150, JSON.stringify(v.paths));
+  check('clip: lifted again on restore', near(v.segs[v.segs.length - 1].x2, 300, 0.001));
+  const two = at([['clip'], path('endPath', [0, 0], [100, 0], [100, 100], [0, 100]), ['clip'], path('endPath', [50, 0], [200, 0], [200, 100], [50, 100]), line]);
+  check('clip: one inside another', two.segs.length === 1 && near(two.segs[0].x1, 50, 0.001) && near(two.segs[0].x2, 100, 0.001), JSON.stringify(two.segs));
+  const ring = at([['eoClip'], ['constructPath', [OPS.endPath, [[0, 0, 0, 1, 100, 0, 1, 100, 100, 1, 0, 100, 4, 0, 40, 40, 1, 60, 40, 1, 60, 60, 1, 40, 60, 4]]]], line]);
+  check('clip: a hole cuts a stroke in two', ring.segs.length === 2 && near(ring.segs[0].x2, 40, 0.001) && near(ring.segs[1].x1, 60, 0.001), JSON.stringify(ring.segs));
+}
+
 // synthetic A1: symbols as Form XObjects, dashed ticks, arcs, 20k lines
 {
   const doc = await PDFDocument.create();

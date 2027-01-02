@@ -10,15 +10,19 @@ const check = (name, ok, detail = '') => {
 
 /** A page from lists of points; each list is one path, `o` its style. */
 function page(...lines) {
+  return pageWith({}, ...lines);
+}
+function pageWith(opts, ...lines) {
   const segs = [];
   const paths = [];
   for (const [pts, o = {}] of lines) {
     for (let i = 1; i < pts.length; i++) {
       segs.push({ x1: pts[i - 1][0], y1: pts[i - 1][1], x2: pts[i][0], y2: pts[i][1], lineWidth: o.w ?? 1, stroked: !o.fill, filled: !!o.fill, dashed: !!o.dashed, curve: !!o.curve, path: paths.length, form: -1 });
     }
-    paths.push(o.fill ? { fill: o.fill } : { stroke: o.color ?? '#000000' });
+    const at = (k, f) => f(...pts.map((p) => p[k]));
+    paths.push({ x0: at(0, Math.min), y0: at(1, Math.min), x1: at(0, Math.max), y1: at(1, Math.max), segs: [segs.length - pts.length + 1, segs.length], ...(o.fill ? { fill: o.fill } : { stroke: o.color ?? '#000000' }) });
   }
-  const t = new LineTracer({ segs, paths, forms: 0, layers: 0 }, new SnapIndex(segs, [0, 0, 2000, 1500]));
+  const t = new LineTracer({ segs, paths, forms: 0, layers: 0 }, new SnapIndex(segs, [0, 0, 2000, 1500]), opts);
   return (x, y) => {
     const id = t.pick({ x, y }, 5);
     return id < 0 ? null : t.trace(id);
@@ -58,6 +62,23 @@ is('stalls across an aisle stay apart', page([[[100, 100], [140, 100]]], [[[190,
 is('a long line does not jump to the next one', page([[[100, 100], [400, 100]]], [[[440, 100], [800, 100]]])(200, 100), 300, 2);
 const loop = page([arc(500, 500, 100, 0, 2 * Math.PI, 64), { curve: true }])(600, 500);
 is('a circle goes round once', loop, 2 * Math.PI * 100, undefined, 1.5);
+
+// from a real plan: lane lines through crosswalks, letters and callouts
+const short = dashes((s) => [100 + s, 500], 200, 14, 27).map((d) => [d]);
+is('a crosswalk bar in line with the dashes is not one of them', page(...short, [[[280, 500], [320, 500], [320, 512], [280, 512], [280, 500]]])(105, 500), 178, 2);
+is('a callout circle over a dash does not draw it in', page(...lane, [arc(535, 500, 7, 0, 2 * Math.PI, 16)], [[[550, 498], [553, 501]]])(105, 500), 11 * 86.4 + 21.6, 2, 1);
+is('the last dash may be stretched', page(...short, [[[305, 500], [335, 500]]])(105, 500), 235, 2, 1);
+const into = [[[[300, 500], [600, 500]]], ...dashes((s) => [608 + s, 500], 500, 20, 50).map((d) => [d])];
+is('a solid line ends where a broken one begins', page(...into)(400, 500), 300, 2);
+is('and the broken one where the solid one ends', page(...into)(615, 500), 7 * 70 + 10, 2, 1);
+check('a callout arrowhead gives way to the stripe', near(length(page([[[100, 100], [400, 100]]], [[[200, 102], [198, 108], [202, 108], [200, 102]], { fill: '#000000' }])(200, 103)), 300));
+// the two settings
+const gappy = [[[[100, 100], [400, 100]]], [[[430, 100], [800, 100]]]];
+is('a wider gap is crossed when allowed', pageWith({ gap: 35 }, ...gappy)(200, 100), 700, 2);
+is('and a small one is not when the limit is 0', pageWith({ gap: 0 }, [[[100, 100], [400, 100]]], [[[405, 100], [800, 100]]])(200, 100), 300, 2);
+const corner = [[[100, 100], [400, 100], [600, 300]]];
+is('a 45 degree corner is followed when allowed', pageWith({ corner: 50 }, corner)(200, 100), 300 + Math.hypot(200, 200), 3);
+is('a slight bend ends it when the limit is low', pageWith({ corner: 5 }, [[[100, 100], [400, 100], [600, 130]]])(200, 100), 300, 2);
 
 if (failed) process.exit(1);
 console.log('trace checks passed');

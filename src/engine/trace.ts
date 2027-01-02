@@ -10,10 +10,10 @@ import type { SnapIndex } from './snap.ts';
 
 /** Ends this close (points) are joined. */
 const JOIN = 0.3;
-/** Sharpest bend (radians) a line follows where two pieces meet. */
-const BEND = (35 * Math.PI) / 180;
-/** A break this short is part of the line, whatever its dashes look like. */
-const SHORT_GAP = 10;
+/** Sharpest bend (degrees) a line follows where two pieces meet, unless told otherwise. */
+export const CORNER = 35;
+/** A break this short (points) is part of the line, unless told otherwise. */
+export const GAP = 10;
 /** Longest dash taken for one; longer collinear pieces are separate lines. */
 const MAX_DASH = 60;
 /** A lane line's gap is three dashes; some drawings stretch it a little. */
@@ -21,6 +21,15 @@ const GAP_DASHES = 4;
 /** Most the heading may turn (radians) from a dash's end towards the next. */
 const GAP_TURN = (15 * Math.PI) / 180;
 const MAX_PIECES = 20000;
+/** Arrowheads and dots: filled shapes this small (points) are not lines. */
+const SPECK = 14;
+
+export interface TraceOptions {
+  /** longest break in a solid line to carry on across, in points */
+  gap?: number;
+  /** sharpest corner to follow, in degrees */
+  corner?: number;
+}
 
 interface Run {
   points: Pt[];
@@ -35,15 +44,35 @@ export class LineTracer {
   private page: VecPage;
   private index: SnapIndex;
 
-  constructor(page: VecPage, index: SnapIndex) {
+  private gap: number;
+  private bend: number;
+
+  constructor(page: VecPage, index: SnapIndex, opts: TraceOptions = {}) {
     this.page = page;
     this.index = index;
+    this.gap = opts.gap ?? GAP;
+    this.bend = ((opts.corner ?? CORNER) * Math.PI) / 180;
   }
 
-  /** The piece nearest to `p` within `radius`: its index, or -1. */
+  /** Change how far and how sharply lines are followed; true when that is news. */
+  tune(opts: TraceOptions): boolean {
+    const gap = opts.gap ?? GAP;
+    const bend = ((opts.corner ?? CORNER) * Math.PI) / 180;
+    if (gap === this.gap && bend === this.bend) return false;
+    this.gap = gap;
+    this.bend = bend;
+    return true;
+  }
+
+  /**
+   * The piece nearest to `p` within `radius`: its index, or -1. Callouts point
+   * at a stripe with a filled arrowhead: the stripe is meant, not the arrow.
+   */
   pick(p: Pt, radius: number): number {
     let best = -1;
     let bestD = radius;
+    let speck = -1;
+    let speckD = radius;
     for (const id of this.index.around(p, radius)) {
       const s = this.page.segs[id];
       const dx = s.x2 - s.x1;
@@ -52,9 +81,12 @@ export class LineTracer {
       if (!len2) continue;
       const t = Math.min(1, Math.max(0, ((p.x - s.x1) * dx + (p.y - s.y1) * dy) / len2));
       const d = Math.hypot(s.x1 + dx * t - p.x, s.y1 + dy * t - p.y);
-      if (d < bestD) [best, bestD] = [id, d];
+      const q = this.page.paths[s.path];
+      if (!s.stroked && Math.hypot(q.x1 - q.x0, q.y1 - q.y0) < SPECK) {
+        if (d < speckD) [speck, speckD] = [id, d];
+      } else if (d < bestD) [best, bestD] = [id, d];
     }
-    return best;
+    return best < 0 ? speck : best;
   }
 
   /** The whole line piece `seed` belongs to, end to end, breaks included. */
@@ -66,6 +98,8 @@ export class LineTracer {
     first.reverse();
     this.extend(first, used, seed);
     const own = this.run(first);
+    const broken = this.dashes(own, seed, used);
+    if (broken) return simplify(broken);
 
     const wide = { runs: 1, gap: 0, dash: own.length };
     const ahead = this.bridge(own.points, seed, used, wide);
@@ -102,7 +136,7 @@ export class LineTracer {
       const end = points[points.length - 1];
       const way = heading(points);
       let best = -1;
-      let bestTurn = BEND;
+      let bestTurn = this.bend;
       let to: Pt = end;
       for (const id of this.index.around(end, JOIN)) {
         if (used.has(id) || !this.alike(like, id)) continue;
@@ -122,14 +156,113 @@ export class LineTracer {
     }
   }
 
+  /**
+   * A broken line, when the piece `own` is one of its dashes: every dash found
+   * in line, in order, or null. The rhythm is taken from a neighbour and has to
+   * hold for three dashes; anything out of step (a letter, a callout's circle,
+   * the edge of a crosswalk bar) is passed over. CAD stretches or cuts the dash
+   * at either end, so an odd one may close the line.
+   */
+  private dashes(own: Run, seed: number, taken: Set<number>): Pt[] | null {
+    if (own.length > MAX_DASH * 2 || own.length < 1) return null;
+    const mine = new Set(taken);
+    const back = [...own.points].reverse();
+    let best: { points: Pt[]; runs: number; gap: number } | null = null;
+    for (const [there, away] of [[own.points, back], [back, own.points]]) {
+      const near = this.inLine(there, seed, mine, MAX_DASH * GAP_DASHES, 0).slice(0, 6);
+      for (const first of near) {
+        // long, short, long: a pattern of its own, not long dashes with a gap
+        if (near.some((n) => n.gap + n.run.length < first.gap && between(there[there.length - 1], n.run, first.run.points[0]))) continue;
+        // the piece clicked may itself be the odd one at the end
+        const dash = Math.min(own.length, first.run.length);
+        if (dash > MAX_DASH || first.gap > dash * GAP_DASHES || first.gap < dash * 0.1) continue;
+        const most = oddest(dash, first.gap);
+        if (Math.max(own.length, first.run.length) > most) continue;
+        const used = new Set([...mine, ...first.ids]);
+        const a = first.run.length > dash * 1.25 + 0.5 ? [first.run] : [first.run, ...this.march(first.run.points, seed, used, dash, first.gap)];
+        const b = own.length > dash * 1.25 + 0.5 ? [] : this.march(away, seed, used, dash, first.gap);
+        const runs = 1 + a.length + b.length;
+        // most of them have to be whole dashes, or there is no rhythm
+        const whole = [own, ...a, ...b].filter((r) => r.length <= dash * 1.25 + 0.5 && r.length >= dash * 0.75 - 0.5).length;
+        if (runs < 3 || whole < 2 || whole < runs - 2) continue;
+        if (best && (best.runs > runs || (best.runs === runs && best.gap <= first.gap))) continue;
+        best = { runs, gap: first.gap, points: [...b.flatMap((r) => r.points).reverse(), ...there, ...a.flatMap((r) => r.points)] };
+      }
+    }
+    return best?.points ?? null;
+  }
+
+  /** Dash after dash beyond the end of `points`, in step with `dash` and `gap`. */
+  private march(points: Pt[], like: number, used: Set<number>, dash: number, gap: number): Run[] {
+    const out: Run[] = [];
+    let last = points;
+    const slack = Math.max(0.6, gap * 0.2);
+    while (used.size < MAX_PIECES) {
+      const found = this.inLine(last, like, used, gap + slack, 0.05).filter((f) => Math.abs(f.gap - gap) <= slack);
+      const whole = found.find((f) => f.run.length <= dash * 1.25 + 0.5 && f.run.length >= dash * 0.75 - 0.5);
+      const next = whole ?? found.find((f) => f.run.length <= oddest(dash, gap) && f.run.length >= dash * 0.1);
+      if (!next) return out;
+      for (const id of next.ids) used.add(id);
+      out.push(next.run);
+      if (!whole) return out;
+      last = next.run.points;
+    }
+    return out;
+  }
+
+  /** Separate pieces lying ahead of the end of `points`, in line with it, nearest first. */
+  private inLine(points: Pt[], like: number, used: Set<number>, reach: number, ease: number): { run: Run; gap: number; ids: Set<number> }[] {
+    const end = points[points.length - 1];
+    const way = heading(points);
+    const [ux, uy] = [Math.cos(way), Math.sin(way)];
+    const tried = new Set<number>();
+    const out: { run: Run; gap: number; ids: Set<number> }[] = [];
+    for (let along = 0; along <= reach; along += 12) {
+      for (const id of this.index.around({ x: end.x + ux * along, y: end.y + uy * along }, 8 + along * Math.tan(GAP_TURN))) {
+        if (tried.has(id) || used.has(id) || !this.alike(like, id) || this.closed(id)) continue;
+        tried.add(id);
+        const s = this.page.segs[id];
+        let [a, b]: [Pt, Pt] = [{ x: s.x1, y: s.y1 }, { x: s.x2, y: s.y2 }];
+        if ((b.x - a.x) * ux + (b.y - a.y) * uy < 0) [a, b] = [b, a];
+        const gap = dist(end, a);
+        if (gap > reach || (a.x - end.x) * ux + (a.y - end.y) * uy < JOIN) continue;
+        const across = Math.atan2(a.y - end.y, a.x - end.x);
+        const outward = turn(way, across);
+        const into = turn(across, Math.atan2(b.y - a.y, b.x - a.x));
+        if (Math.abs(outward) > GAP_TURN || Math.abs(into) > GAP_TURN) continue;
+        if (Math.abs(outward - into) > 0.026 + ease + Math.atan(0.3 / gap)) continue;
+        const ids = new Set([id]);
+        const line = [a, b];
+        this.extend(line, ids, like);
+        // the near end must be an end: not the middle of something longer
+        const before = [b, a];
+        const n = ids.size;
+        this.extend(before, ids, like);
+        if (ids.size > n) continue;
+        out.push({ run: this.run(line), gap, ids });
+      }
+    }
+    return out.sort((p, q) => p.gap - q.gap);
+  }
+
+  /** Part of an outline that closes on itself: a bar, a box, a circle. */
+  private closed(id: number): boolean {
+    const [from, to] = this.page.paths[this.page.segs[id].path].segs ?? [0, 0];
+    if (to - from < 3) return false;
+    const [a, b] = [this.page.segs[from], this.page.segs[to - 1]];
+    return Math.hypot(a.x1 - b.x2, a.y1 - b.y2) < 0.05;
+  }
+
   /** The pieces beyond the end of `points`, across breaks, in order. */
   private bridge(points: Pt[], like: number, used: Set<number>, seen: { runs: number; gap: number; dash: number }): { run: Run; wide: boolean }[] {
     const out: { run: Run; wide: boolean }[] = [];
     let last = points;
     while (used.size < MAX_PIECES) {
-      const reach = Math.max(SHORT_GAP, Math.min(seen.dash, MAX_DASH) * GAP_DASHES);
+      const reach = Math.max(this.gap, Math.min(seen.dash, MAX_DASH) * GAP_DASHES);
       const next = this.ahead(last, like, used, reach, seen);
       if (!next) return out;
+      // a solid line running up to a broken one: the break is where it ends
+      if (!next.wide && seen.dash > MAX_DASH && next.run.length <= MAX_DASH && this.dashes(next.run, next.first, next.ids)) return out;
       for (const id of next.ids) used.add(id);
       if (next.wide) {
         seen.runs++;
@@ -142,10 +275,11 @@ export class LineTracer {
     return out;
   }
 
-  private ahead(points: Pt[], like: number, used: Set<number>, reach: number, seen: { gap: number; dash: number }): { run: Run; wide: boolean; gap: number; ids: Set<number> } | null {
+  private ahead(points: Pt[], like: number, used: Set<number>, reach: number, seen: { gap: number; dash: number }): { run: Run; wide: boolean; gap: number; ids: Set<number>; first: number } | null {
     const end = points[points.length - 1];
     const way = heading(points);
     const [ux, uy] = [Math.cos(way), Math.sin(way)];
+    const shape = this.closed(like);
     const found: { id: number; a: Pt; b: Pt; gap: number }[] = [];
     const tried = new Set<number>();
     for (let along = 0; along <= reach; along += 12) {
@@ -153,7 +287,7 @@ export class LineTracer {
       for (const id of this.index.around({ x: end.x + ux * along, y: end.y + uy * along }, spread)) {
         if (tried.has(id)) continue;
         tried.add(id);
-        if (used.has(id) || !this.alike(like, id)) continue;
+        if (used.has(id) || !this.alike(like, id) || (!shape && this.closed(id))) continue;
         const s = this.page.segs[id];
         let [a, b]: [Pt, Pt] = [{ x: s.x1, y: s.y1 }, { x: s.x2, y: s.y2 }];
         if ((b.x - a.x) * ux + (b.y - a.y) * uy < 0) [a, b] = [b, a];
@@ -186,13 +320,23 @@ export class LineTracer {
       this.extend(line, ids, like);
       const run = this.run(line);
       const long = Math.max(seen.dash, run.length);
-      const short = f.gap <= Math.min(SHORT_GAP, long / 2);
+      const short = f.gap <= Math.min(this.gap, long / 2);
       const rhythm = long <= MAX_DASH && f.gap <= long * GAP_DASHES && run.length <= seen.dash * 1.5 + 1 && (!seen.gap || Math.abs(f.gap - seen.gap) <= seen.gap * 0.35);
-      if (short || rhythm) return { run, wide: !short, gap: f.gap, ids };
+      if (short || rhythm) return { run, wide: !short, gap: f.gap, ids, first: f.id };
       return null; // the next piece in line is not part of it, nor is anything behind it
     }
     return null;
   }
+}
+
+/** Longest a stretched dash at the end of a line gets: half a dash and half a repeat. */
+const oddest = (dash: number, gap: number): number => (dash + (dash + gap)) / 2 + 0.05 * (dash + gap) + 0.5;
+
+/** `run` lies on the straight way from a to b. */
+function between(a: Pt, run: Run, b: Pt): boolean {
+  const len = dist(a, b) || 1;
+  const off = (p: Pt) => Math.abs((p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x)) / len;
+  return run.length > 1 && run.points.every((p) => off(p) < 0.3);
 }
 
 /** The way a line is going at its end, over its last point and a half. */

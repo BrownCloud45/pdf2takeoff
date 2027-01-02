@@ -152,6 +152,14 @@
           </div>
         </div>
 
+        <details class="predict-card" id="predictCard" hidden>
+          <summary>Predict settings</summary>
+          <label for="predictGap">Largest gap to cross <output id="predictGapValue"></output></label>
+          <input type="range" id="predictGap" min="0" max="72" step="1" title="Breaks in a solid line up to this long are measured straight across. The dashes of a broken line are followed either way." />
+          <label for="predictCorner">Sharpest corner to follow <output id="predictCornerValue"></output></label>
+          <input type="range" id="predictCorner" min="5" max="90" step="5" title="A bend sharper than this ends the line" />
+          <button class="btn" type="button" id="predictReset">Reset</button>
+        </details>
         <div class="hint-pill" id="hintPill" role="status" aria-live="polite"><span id="toolHint">Open a drawing (PDF or image) to begin</span></div>
 
         <div class="measuring-pill" id="measuring" hidden>Measuring <i id="measuringDot" aria-hidden="true"></i><b id="measuringName"></b><span id="measuringType"></span></div>

@@ -73,6 +73,9 @@ export interface OpsTable {
   beginMarkedContent: number;
   beginMarkedContentProps: number;
   endMarkedContent: number;
+  /** clipping: the next path limits what is drawn after it */
+  clip?: number;
+  eoClip?: number;
   /** fill colours (pdf.js converts grey, RGB and CMYK fills to this, as a hex string) */
   setFillRGBColor?: number;
   setStrokeRGBColor?: number;
@@ -109,14 +112,118 @@ const D_LINE = 1;
 const D_CURVE = 2;
 const D_QUAD = 3;
 const D_CLOSE = 4;
+/** An area drawing is limited to: closed rings in page space and their bounds. */
+interface Clip {
+  rings: [number, number][][];
+  evenOdd: boolean;
+  /** a plain upright rectangle: its bounds say it all */
+  box: boolean;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+function inside(c: Clip, x: number, y: number): boolean {
+  if (x < c.x0 || x > c.x1 || y < c.y0 || y > c.y1) return false;
+  if (c.box) return true;
+  let wind = 0;
+  let cross = 0;
+  for (const ring of c.rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [ax, ay] = ring[j];
+      const [bx, by] = ring[i];
+      if (ay > y === by > y) continue;
+      if (ax + ((y - ay) / (by - ay)) * (bx - ax) <= x) continue;
+      cross++;
+      wind += by > ay ? 1 : -1;
+    }
+  }
+  return c.evenOdd ? cross % 2 === 1 : wind !== 0;
+}
+
+/** The parts (from, to as fractions) of a piece that fall inside a clip. */
+function within(c: Clip, ax: number, ay: number, bx: number, by: number): [number, number][] {
+  if (Math.max(ax, bx) < c.x0 || Math.min(ax, bx) > c.x1 || Math.max(ay, by) < c.y0 || Math.min(ay, by) > c.y1) return [];
+  if (c.box && inside(c, ax, ay) && inside(c, bx, by)) return [[0, 1]];
+  const [dx, dy] = [bx - ax, by - ay];
+  const cuts = [0, 1];
+  for (const ring of c.rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [px, py] = ring[j];
+      const [ex, ey] = [ring[i][0] - px, ring[i][1] - py];
+      const den = dx * ey - dy * ex;
+      if (!den) continue;
+      const t = ((px - ax) * ey - (py - ay) * ex) / den;
+      const u = ((px - ax) * dy - (py - ay) * dx) / den;
+      if (t > 0 && t < 1 && u >= 0 && u <= 1) cuts.push(t);
+    }
+  }
+  cuts.sort((a, b) => a - b);
+  const out: [number, number][] = [];
+  for (let i = 1; i < cuts.length; i++) {
+    const [f, t] = [cuts[i - 1], cuts[i]];
+    if (t - f < 1e-9) continue;
+    const m = (f + t) / 2;
+    if (!inside(c, ax + dx * m, ay + dy * m)) continue;
+    if (out.length && out[out.length - 1][1] === f) out[out.length - 1][1] = t;
+    else out.push([f, t]);
+  }
+  return out;
+}
+
 /** Segments per flattened Bezier. */
 const CURVE_STEPS = 8;
+
+const sameClip = (a: Clip, b: Clip): boolean =>
+  a.x0 === b.x0 && a.y0 === b.y0 && a.x1 === b.x1 && a.y1 === b.y1 && a.evenOdd === b.evenOdd && JSON.stringify(a.rings) === JSON.stringify(b.rings);
+
+/** The clip a path sets, or null when its data can't be read. */
+function clipOf(data: ArrayLike<number> | undefined, ctm: M, evenOdd: boolean): Clip | null {
+  if (!data) return null;
+  const rings: [number, number][][] = [];
+  let ring: [number, number][] = [];
+  let [cx, cy] = [0, 0];
+  const add = (x: number, y: number) => ring.push(apply(ctm, x, y));
+  for (let i = 0; i < data.length; ) {
+    const op = data[i++];
+    if (op === D_MOVE) {
+      rings.push((ring = []));
+      add((cx = data[i++]), (cy = data[i++]));
+    } else if (op === D_LINE) add((cx = data[i++]), (cy = data[i++]));
+    else if (op === D_CURVE || op === D_QUAD) {
+      const q = op === D_CURVE ? [data[i++], data[i++], data[i++], data[i++], data[i++], data[i++]] : [data[i++], data[i++], data[i++], data[i++]];
+      for (let s = 1; s <= CURVE_STEPS; s++) {
+        const t = s / CURVE_STEPS;
+        const u = 1 - t;
+        if (op === D_CURVE) add(u * u * u * cx + 3 * u * u * t * q[0] + 3 * u * t * t * q[2] + t * t * t * q[4], u * u * u * cy + 3 * u * u * t * q[1] + 3 * u * t * t * q[3] + t * t * t * q[5]);
+        else add(u * u * cx + 2 * u * t * q[0] + t * t * q[2], u * u * cy + 2 * u * t * q[1] + t * t * q[3]);
+      }
+      [cx, cy] = q.slice(-2);
+    } else if (op !== D_CLOSE) return null;
+  }
+  const all = rings.flat();
+  if (all.length < 3) return null;
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of all) [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+  const close = (a: number, b: number) => Math.abs(a - b) < 1e-3;
+  const box =
+    rings.length === 1 &&
+    (ring.length === 4 || (ring.length === 5 && close(ring[0][0], ring[4][0]) && close(ring[0][1], ring[4][1]))) &&
+    ring.every(([x, y], i) => {
+      const [nx, ny] = ring[(i + 1) % ring.length];
+      return (close(x, x0) || close(x, x1)) && (close(y, y0) || close(y, y1)) && (close(x, nx) || close(y, ny));
+    });
+  return { rings, evenOdd, box, x0, y0, x1, y1 };
+}
 
 /**
  * Walk an operator list into page-space segments. Tracks the transform
  * stack, line width (including ExtGState LW), dash state, Form XObject
- * nesting and optional-content visibility; paths that are neither stroked
- * nor filled (clips) or that sit on a hidden layer are skipped.
+ * nesting, clipping and optional-content visibility; paths that are neither
+ * stroked nor filled or that sit on a hidden layer are skipped. A plan view cut
+ * off at a match line still holds the linework beyond it: strokes are trimmed
+ * to the clip, and fills wholly outside it are dropped.
  */
 export function vectorize(opList: { fnArray: ArrayLike<number>; argsArray: unknown[] }, OPS: OpsTable, opts: VectorizeOptions = {}): VecPage {
   const segs: VecSeg[] = [];
@@ -126,7 +233,9 @@ export function vectorize(opList: { fnArray: ArrayLike<number>; argsArray: unkno
   let dashed = false;
   let fill: string | undefined = '#000000';
   let stroke: string | undefined = '#000000';
-  const stack: { ctm: M; lineWidth: number; dashed: boolean; fill: string | undefined; stroke: string | undefined }[] = [];
+  let clips: Clip[] = [];
+  let clipNext: 'nonzero' | 'evenodd' | null = null;
+  const stack: { ctm: M; lineWidth: number; dashed: boolean; fill: string | undefined; stroke: string | undefined; clips: Clip[] }[] = [];
   const formStack: number[] = [];
   let forms = 0;
   let layers = 0;
@@ -147,10 +256,10 @@ export function vectorize(opList: { fnArray: ArrayLike<number>; argsArray: unkno
   for (let k = 0; k < fnArray.length; k++) {
     const fn = fnArray[k];
     const args = argsArray[k] as unknown[];
-    if (fn === OPS.save) stack.push({ ctm, lineWidth, dashed, fill, stroke });
+    if (fn === OPS.save) stack.push({ ctm, lineWidth, dashed, fill, stroke, clips });
     else if (fn === OPS.restore) {
       const s = stack.pop();
-      if (s) ({ ctm, lineWidth, dashed, fill, stroke } = s);
+      if (s) ({ ctm, lineWidth, dashed, fill, stroke, clips } = s);
     } else if (fn === OPS.transform) ctm = mul(ctm, args as unknown as M);
     else if (OPS.setFillRGBColor !== undefined && fn === OPS.setFillRGBColor) fill = typeof args[0] === 'string' ? (args[0] as string).toLowerCase() : undefined;
     else if (OPS.setFillColorN !== undefined && fn === OPS.setFillColorN) fill = undefined;
@@ -164,14 +273,14 @@ export function vectorize(opList: { fnArray: ArrayLike<number>; argsArray: unkno
         if (key === 'D' && Array.isArray(value)) dashed = Array.isArray(value[0]) && (value[0] as unknown[]).length > 0;
       }
     } else if (fn === OPS.paintFormXObjectBegin) {
-      stack.push({ ctm, lineWidth, dashed, fill, stroke });
+      stack.push({ ctm, lineWidth, dashed, fill, stroke, clips });
       const m = args[0] as M | null;
       if (m) ctm = mul(ctm, m);
       formStack.push(forms++);
     } else if (fn === OPS.paintFormXObjectEnd) {
       formStack.pop();
       const s = stack.pop();
-      if (s) ({ ctm, lineWidth, dashed, fill, stroke } = s);
+      if (s) ({ ctm, lineWidth, dashed, fill, stroke, clips } = s);
     } else if (fn === OPS.beginMarkedContent) {
       marked.push(true);
     } else if (fn === OPS.beginMarkedContentProps) {
@@ -184,7 +293,19 @@ export function vectorize(opList: { fnArray: ArrayLike<number>; argsArray: unkno
       if (!visible) hidden++;
     } else if (fn === OPS.endMarkedContent) {
       if (marked.pop() === false) hidden--;
+    } else if (OPS.clip !== undefined && fn === OPS.clip) {
+      clipNext = 'nonzero';
+    } else if (OPS.eoClip !== undefined && fn === OPS.eoClip) {
+      clipNext = 'evenodd';
     } else if (fn === OPS.constructPath) {
+      // the path that sets a clip is itself still drawn under the old one
+      const limits = clips;
+      if (clipNext) {
+        const c = clipOf((args[1] as unknown[] | undefined)?.[0] as ArrayLike<number> | undefined, ctm, clipNext === 'evenodd');
+        // the same view clipped again and again costs nothing extra
+        if (c && !clips.some((o) => sameClip(o, c))) clips = [...clips, c];
+        clipNext = null;
+      }
       if (hidden > 0) continue;
       const kind = paintKind(Number(args[0]));
       if (!kind) continue;
@@ -202,7 +323,21 @@ export function vectorize(opList: { fnArray: ArrayLike<number>; argsArray: unkno
       const push = (x1: number, y1: number, x2: number, y2: number, curve: boolean) => {
         const [ax, ay] = apply(ctm, x1, y1);
         const [bx, by] = apply(ctm, x2, y2);
-        segs.push({ x1: ax, y1: ay, x2: bx, y2: by, lineWidth: lw, stroked: kind.stroked, filled: kind.filled, dashed, curve, path: pathIdx, form });
+        const seg = { x1: ax, y1: ay, x2: bx, y2: by, lineWidth: lw, stroked: kind.stroked, filled: kind.filled, dashed, curve, path: pathIdx, form };
+        if (!kind.stroked || kind.filled || !limits.length) {
+          segs.push(seg);
+          return;
+        }
+        let parts: [number, number][] = [[0, 1]];
+        for (const c of limits) {
+          const keep = within(c, ax, ay, bx, by);
+          if (keep.length === 1 && keep[0][0] === 0 && keep[0][1] === 1) continue;
+          parts = parts.flatMap(([f, t]) => keep.map(([g, u]): [number, number] => [Math.max(f, g), Math.min(t, u)]).filter(([g, u]) => u > g));
+          if (!parts.length) return;
+        }
+        for (const [f, t] of parts) {
+          segs.push({ ...seg, x1: ax + (bx - ax) * f, y1: ay + (by - ay) * f, x2: t === 1 ? bx : ax + (bx - ax) * t, y2: t === 1 ? by : ay + (by - ay) * t });
+        }
       };
       for (let i = 0; i < data.length; ) {
         const op = data[i++];
@@ -257,6 +392,10 @@ export function vectorize(opList: { fnArray: ArrayLike<number>; argsArray: unkno
         y0 = Math.min(y0, g.y1, g.y2);
         x1 = Math.max(x1, g.x1, g.x2);
         y1 = Math.max(y1, g.y1, g.y2);
+      }
+      if (kind.filled && limits.some((c) => x0 > c.x1 || x1 < c.x0 || y0 > c.y1 || y1 < c.y0)) {
+        segs.length = first;
+        continue;
       }
       paths.push({ x0, y0, x1, y1, segs: [first, segs.length], form, lineWidth: lw, curve: anyCurve, ...(kind.filled && fill ? { fill } : {}), ...(kind.stroked && stroke ? { stroke } : {}) });
     }
