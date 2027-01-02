@@ -8,6 +8,7 @@ import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { PDFDocumentProxy, PageViewport, RenderTask } from 'pdfjs-dist';
 import { state, emit } from './state';
 import { vectorize, type VecPage } from '../engine/vector';
+import { resetLayers } from './layers';
 import { parseSavedState, STATE_KEY } from '../engine/savedstate';
 import { parseImagePages, parseScales, PAPER_KEY, SCALE_KEY } from '../engine/inputs';
 import { METERS_PER_PT } from '../engine/units';
@@ -89,6 +90,7 @@ export async function loadPdf(bytes: Uint8Array, name: string): Promise<void> {
   state.calibrations.clear();
   state.scaleChecks.clear();
   state.viewports = [];
+  resetLayers();
   state.focusLabel = null;
   const task = pdfjsLib.getDocument({ data: bytes.slice(), ...PDFJS_ASSET_URLS });
   doc = await task.promise;
@@ -106,6 +108,7 @@ export async function loadPdf(bytes: Uint8Array, name: string): Promise<void> {
   state.fileCopy = saved?.copy;
   for (const [p, cal] of saved?.calibrations ?? []) state.calibrations.set(p, cal);
   state.viewports = saved?.viewports ?? [];
+  state.layers = saved?.layers ?? [];
   state.zoom = fitWidthZoom();
   emit();
 }

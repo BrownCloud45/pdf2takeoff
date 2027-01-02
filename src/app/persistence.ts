@@ -40,6 +40,7 @@ interface StoredSession {
   markups: Markup[];
   calibrations: [number, Calibration][];
   viewports?: Viewport[];
+  layers?: string[];
   savedAt: number;
   /** Which saved copy of the PDF this belongs to. */
   copy?: string;
@@ -143,6 +144,7 @@ async function save(): Promise<void> {
     markups: state.markups,
     calibrations: [...state.calibrations],
     viewports: state.viewports,
+    layers: state.layers,
     savedAt: Date.now(),
     complete: true,
     ...(state.fileCopy ? { copy: state.fileCopy } : {}),
@@ -177,6 +179,7 @@ export async function restoreSession(bytes: Uint8Array): Promise<boolean> {
         // an autosave from before copies carried their scale may have none
         if (s.calibrations?.length) state.calibrations = new Map(s.calibrations);
         if (Array.isArray(s.viewports)) state.viewports = s.viewports;
+        if (Array.isArray(s.layers)) state.layers = s.layers;
         resolve(true);
       };
       req.onerror = () => resolve(false);

@@ -12,7 +12,7 @@ import type { Markup } from '../engine/types';
 
 export async function saveAnnotatedPdf(): Promise<void> {
   if (!state.fileBytes || state.markups.length === 0) return;
-  const bytes = await buildAnnotatedPdf({ bytes: state.fileBytes, ...takeoffData(), copy: `${nextId('copy')}-${Math.random().toString(36).slice(2)}` });
+  const bytes = await buildAnnotatedPdf({ bytes: state.fileBytes, ...takeoffData(), layers: state.layers, copy: `${nextId('copy')}-${Math.random().toString(36).slice(2)}` });
   const blob = new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);

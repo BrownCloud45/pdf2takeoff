@@ -94,6 +94,8 @@ export interface AnnotateOptions {
   calibrations: Map<number, Calibration>;
   displayUnit: DisplayUnit;
   viewports?: Viewport[];
+  /** Layer names to keep, also those with nothing on them. */
+  layers?: string[];
   /** Id for this saved copy (see savedstate.ts). */
   copy?: string;
 }
@@ -110,6 +112,7 @@ export async function buildAnnotatedPdf(opts: AnnotateOptions): Promise<Uint8Arr
     copy: opts.copy,
     calibrations: kept?.calibrations ?? opts.calibrations,
     viewports: kept?.viewports ?? opts.viewports ?? [],
+    layers: kept?.layers ?? opts.layers ?? [],
   });
 
   const pages = pdfDoc.getPages();

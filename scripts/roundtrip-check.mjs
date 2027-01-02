@@ -160,9 +160,9 @@ check('viewport value differs from page-scale value', expectedVp !== expectedPag
   const stateOf = async (b) => parseSavedState((await (await openPdf(b)).getMetadata()).info?.Custom?.[STATE_KEY]);
   const scales = new Map([[1, { metersPerPt: 0.123456789, source: 'measured 6\' (½ way) — \\ok)' }], [3, { metersPerPt: 2, source: 'preset' }]]);
   const vp = [{ id: 'v1', page: 1, points: [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 6 }], metersPerPt: 0.5, source: 'viewport 1:20' }];
-  const first = await buildAnnotatedPdf({ bytes: await basePdf(), markups, calibrations: scales, displayUnit: 'ft', viewports: vp, copy: 'c1' });
+  const first = await buildAnnotatedPdf({ bytes: await basePdf(), markups, calibrations: scales, displayUnit: 'ft', viewports: vp, layers: ['Additive'], copy: 'c1' });
   const got = await stateOf(first);
-  check('scales, viewports and copy id round-trip', got?.copy === 'c1' && JSON.stringify([...got.calibrations]) === JSON.stringify([...scales]) && JSON.stringify(got.viewports) === JSON.stringify(vp), JSON.stringify(got));
+  check('scales, viewports and copy id round-trip', got?.copy === 'c1' && got.layers.join() === 'Additive' && JSON.stringify([...got.calibrations]) === JSON.stringify([...scales]) && JSON.stringify(got.viewports) === JSON.stringify(vp), JSON.stringify(got));
   const again = await stateOf(await buildAnnotatedPdf({ bytes: first, markups, calibrations, displayUnit: 'ft', viewports: [], copy: 'c2' }));
   check('a second save replaces them', again?.copy === 'c2' && again.calibrations.size === 1 && again.viewports.length === 0, JSON.stringify(again));
   const kept = await stateOf(await buildAnnotatedPdf({ bytes: first, markups, calibrations: new Map(), displayUnit: 'm' }));

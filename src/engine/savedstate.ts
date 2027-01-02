@@ -14,12 +14,13 @@ export interface SavedState {
   copy?: string;
   calibrations: Map<number, Calibration>;
   viewports: Viewport[];
+  layers: string[];
 }
 
 /** Record the scales in the PDF, replacing what an earlier save left. */
 export function writeSavedState(doc: PDFDocument, state: SavedState): void {
   const info = (doc as unknown as { getInfoDict(): PDFDict }).getInfoDict();
-  const json = JSON.stringify({ v: 1, copy: state.copy, scales: [...state.calibrations], viewports: state.viewports });
+  const json = JSON.stringify({ v: 1, copy: state.copy, scales: [...state.calibrations], viewports: state.viewports, layers: state.layers });
   info.set(PDFName.of(STATE_KEY), PDFHexString.fromText(json));
 }
 
@@ -35,7 +36,7 @@ const positive = (v: unknown): v is number => typeof v === 'number' && Number.is
 export function parseSavedState(value: unknown): SavedState | null {
   if (typeof value !== 'string') return null;
   try {
-    const raw = JSON.parse(value) as { copy?: unknown; scales?: unknown; viewports?: unknown };
+    const raw = JSON.parse(value) as { copy?: unknown; scales?: unknown; viewports?: unknown; layers?: unknown };
     const calibrations = new Map<number, Calibration>();
     for (const [page, cal] of Array.isArray(raw.scales) ? (raw.scales as [number, Calibration][]) : []) {
       if (Number.isInteger(page) && page > 0 && positive(cal?.metersPerPt)) calibrations.set(page, { metersPerPt: cal.metersPerPt, source: String(cal.source ?? '') });
@@ -43,7 +44,7 @@ export function parseSavedState(value: unknown): SavedState | null {
     const viewports = (Array.isArray(raw.viewports) ? (raw.viewports as Viewport[]) : []).filter(
       (v) => v && typeof v.id === 'string' && Number.isInteger(v.page) && positive(v.metersPerPt) && Array.isArray(v.points) && v.points.every((p) => Number.isFinite(p?.x) && Number.isFinite(p?.y)),
     );
-    return { ...(typeof raw.copy === 'string' ? { copy: raw.copy } : {}), calibrations, viewports };
+    return { ...(typeof raw.copy === 'string' ? { copy: raw.copy } : {}), calibrations, viewports, layers: (Array.isArray(raw.layers) ? raw.layers : []).filter((l): l is string => typeof l === 'string' && !!l) };
   } catch {
     return null;
   }

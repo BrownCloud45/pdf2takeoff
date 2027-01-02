@@ -62,6 +62,8 @@ export interface AppState {
   activePreset: ToolPreset | null;
   columns: CustomColumn[];
   viewports: Viewport[];
+  /** Layers of this takeoff besides Default, with or without anything on them. */
+  layers: string[];
   listFilter: {
     status: 'all' | 'none' | 'check' | 'confirmed';
     text: string;
@@ -96,6 +98,7 @@ export const state: AppState = {
   activePreset: null,
   columns: [],
   viewports: [],
+  layers: [],
   listFilter: { status: 'all', text: '', sort: 'added' },
 };
 
