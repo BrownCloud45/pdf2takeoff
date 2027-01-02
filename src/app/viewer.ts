@@ -114,14 +114,10 @@ export async function loadPdf(bytes: Uint8Array, name: string): Promise<void> {
 }
 
 export async function closePdf(): Promise<void> {
-  if (renderTask) {
-    try {
-      renderTask.cancel();
-    } catch {
-      /* cancelled */
-    }
-    renderTask = null;
-  }
+  renderSeq++;
+  stopRender();
+  sheets.clear();
+  warm.clear();
   if (doc) {
     try {
       await doc.destroy();
@@ -208,17 +204,26 @@ export async function getPageAnnotations(pageNum: number) {
   return page.getAnnotations({ intent: 'display' });
 }
 
-export async function renderPage(): Promise<void> {
+/** The drawing under way, so a second request for the same one can share it. */
+let underWay: { seq: number; doc: PDFDocumentProxy; page: number; zoom: number; done: Promise<void> } | null = null;
+
+export function renderPage(): Promise<void> {
+  if (!doc) return Promise.resolve();
+  const u = underWay;
+  if (u && u.seq === renderSeq && u.doc === doc && u.page === state.pageNum && u.zoom === state.zoom && painted?.page !== u.page) return u.done;
+  const seq = ++renderSeq;
+  stopRender();
+  yieldToSheet?.();
+  const done = drawPage(seq).finally(() => {
+    if (underWay?.seq === seq) underWay = null;
+  });
+  underWay = { seq, doc, page: state.pageNum, zoom: state.zoom, done };
+  void done.then(() => drawNeighbours(seq)).catch(() => {});
+  return done;
+}
+
+async function drawPage(mySeq: number): Promise<void> {
   if (!doc) return;
-  const mySeq = ++renderSeq;
-  if (renderTask) {
-    try {
-      renderTask.cancel();
-    } catch {
-      /* cancelled */
-    }
-    renderTask = null;
-  }
   const page = await doc.getPage(state.pageNum);
   if (mySeq !== renderSeq) return; // superseded
   viewport1 = page.getViewport({ scale: 1 });
@@ -306,8 +311,7 @@ let capped = false;
 /** Forget what is on the canvas: something else (revision compare) is drawing there. */
 export function dropPaint(): void {
   renderSeq++;
-  renderTask?.cancel();
-  renderTask = null;
+  stopRender();
   painted = null;
   hideDetail();
 }
@@ -330,22 +334,138 @@ function inView(margin: number): { x0: number; y0: number; x1: number; y1: numbe
   };
 }
 
-/** Draw off screen, so the old picture stays up until the new one is whole. Null when superseded. */
-async function renderOff(page: pdfjsLib.PDFPageProxy, mySeq: number, w: number, h: number, transform: number[]): Promise<HTMLCanvasElement | null> {
+// Sheets drawn lately, and the ones either side of this one, ready to show at
+// once. Only modest sizes are kept: a bigger one is shown stretched meanwhile.
+const KEEP_PIXELS = 6e6;
+const KEEP_TOTAL = 3e7;
+const sheets = new Map<number, HTMLCanvasElement>();
+/** Pages whose drawing operators pdf.js is holding; on a dense set they add up. */
+const warm = new Set<number>();
+/** Sheets this far from the current one keep their operators. */
+const NEAR = 2;
+
+/** pdf.js's note of where each operator draws, as fractions of the sheet. */
+interface OpBoxes {
+  length: number;
+  isEmpty(i: number): boolean;
+  minX(i: number): number;
+  minY(i: number): number;
+  maxX(i: number): number;
+  maxY(i: number): number;
+}
+let noting: pdfjsLib.PDFPageProxy | null = null;
+
+function stopRender(): void {
+  const page = noting;
+  noting = null;
+  try {
+    renderTask?.cancel();
+  } catch {
+    /* cancelled */
+  }
+  renderTask = null;
+  if (page) page.recordedBBoxes = null; // cut short, so it knows only some of the operators
+}
+
+function keep(pageNum: number, sheet: HTMLCanvasElement): void {
+  sheets.set(pageNum, sheet);
+  const far = (p: number) => Math.abs(p - state.pageNum);
+  let total = [...sheets.values()].reduce((n, c) => n + c.width * c.height, 0);
+  for (const p of [...sheets.keys()].sort((a, b) => far(b) - far(a))) {
+    if (total <= KEEP_TOTAL) break;
+    total -= sheets.get(p)!.width * sheets.get(p)!.height;
+    sheets.delete(p);
+  }
+}
+
+/** Once the sheet in view is done: draw the ones next to it, for turning the page. */
+async function drawNeighbours(mySeq: number): Promise<void> {
+  const d = doc;
+  for (const n of [state.pageNum + 1, state.pageNum - 1]) {
+    if (!d || mySeq !== renderSeq) return;
+    if (n < 1 || n > state.pageCount) continue;
+    const page = await d.getPage(n);
+    if (mySeq !== renderSeq) return;
+    const { w, h, k, width, height } = sheetSize(page);
+    const s = Math.min(1, Math.sqrt(KEEP_PIXELS / (w * h)));
+    const [sw, sh] = s < 1 ? [Math.floor(width * k * s), Math.floor(height * k * s)] : [w, h];
+    const had = sheets.get(n);
+    if (had && Math.abs(had.width - sw) <= 2 && Math.abs(had.height - sh) <= 2) continue;
+    const off = await renderOff(page, mySeq, sw, sh, [k * s, 0, 0, k * s, 0, 0]);
+    if (off) keep(n, off);
+  }
+  if (!d || mySeq !== renderSeq) return;
+  for (const p of warm) {
+    if (Math.abs(p - state.pageNum) <= NEAR) continue;
+    warm.delete(p);
+    void d.getPage(p).then(letGo, () => {});
+  }
+}
+
+/** Have pdf.js drop a page's operators; they are read again if it is drawn again. */
+function letGo(page: pdfjsLib.PDFPageProxy): void {
+  if (Math.abs(page.pageNumber - state.pageNum) <= NEAR) return;
+  page.recordedBBoxes = null;
+  page.cleanup();
+}
+
+let yieldToSheet: (() => void) | null = null;
+
+/** Draw a thumbnail when nothing more pressing is being drawn. False when the sheet in view needed the time: ask again. */
+export async function drawThumb(pageNum: number, width: number): Promise<HTMLCanvasElement | false> {
+  const d = doc;
+  if (!d) return false;
+  while (underWay) await underWay.done.catch(() => {});
+  const page = await d.getPage(pageNum);
+  if (underWay || d !== doc) return false;
+  const size = page.getViewport({ scale: 1 });
+  const viewport = page.getViewport({ scale: width / size.width });
+  const cnv = document.createElement('canvas');
+  cnv.width = Math.max(1, Math.round(viewport.width));
+  cnv.height = Math.max(1, Math.round(viewport.height));
+  const task = page.render({ canvas: cnv, canvasContext: cnv.getContext('2d')!, viewport });
+  const stop = () => task.cancel();
+  yieldToSheet = stop;
+  try {
+    await task.promise;
+  } catch (err) {
+    if (err instanceof pdfjsLib.RenderingCancelledException) return false;
+    throw err;
+  } finally {
+    if (yieldToSheet === stop) yieldToSheet = null;
+  }
+  letGo(page);
+  return cnv;
+}
+
+/** Draw off screen, so the old picture stays up until the new one is whole. Null when superseded. `part`: only this much of the sheet, in fractions of it. */
+async function renderOff(page: pdfjsLib.PDFPageProxy, mySeq: number, w: number, h: number, transform: number[], part?: { x0: number; y0: number; x1: number; y1: number }): Promise<HTMLCanvasElement | null> {
   const off = document.createElement('canvas');
   off.width = Math.max(1, w);
   off.height = Math.max(1, h);
   const ctx = off.getContext('2d');
   if (!ctx) return null;
-  const task = page.render({ canvas: off, canvasContext: ctx, viewport: page.getViewport({ scale: state.zoom }), transform });
+  // a whole sheet notes where everything is, so a part can skip what is elsewhere
+  const boxes = part ? (page.recordedBBoxes as OpBoxes | null) : null;
+  const edge = 1 / 128;
+  const operationsFilter =
+    part && boxes
+      ? (i: number) =>
+          i >= boxes.length ||
+          (!boxes.isEmpty(i) && boxes.minX(i) <= part.x1 + edge && boxes.maxX(i) >= part.x0 - edge && boxes.minY(i) <= part.y1 + edge && boxes.maxY(i) >= part.y0 - edge)
+      : undefined;
+  const recordOperations = !part && !page.recordedBBoxes;
+  warm.add(page.pageNumber);
+  const task = page.render({ canvas: off, canvasContext: ctx, viewport: page.getViewport({ scale: state.zoom }), transform, recordOperations, operationsFilter });
   renderTask = task;
+  noting = recordOperations ? page : null;
   try {
     await task.promise;
   } catch (err) {
     if (!(err instanceof pdfjsLib.RenderingCancelledException)) console.warn('page render failed', err);
     return null;
   }
-  if (renderTask === task) renderTask = null;
+  if (renderTask === task) renderTask = noting = null;
   return mySeq === renderSeq ? off : null;
 }
 
@@ -353,21 +473,28 @@ function show(target: HTMLCanvasElement, off: HTMLCanvasElement): void {
   target.width = off.width;
   target.height = off.height;
   target.getContext('2d')?.drawImage(off, 0, 0);
-  off.width = off.height = 0; // give the memory back now
+}
+
+/** How big the whole sheet is drawn at this zoom. */
+function sheetSize(page: pdfjsLib.PDFPageProxy) {
+  const { width, height } = page.getViewport({ scale: state.zoom });
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const k = Math.min(dpr, Math.sqrt(MAX_CANVAS_PIXELS / (width * height)));
+  return { width, height, dpr, k, w: Math.floor(width * k), h: Math.floor(height * k) };
 }
 
 async function paintCanvas(page: pdfjsLib.PDFPageProxy, mySeq: number): Promise<void> {
-  const viewport = page.getViewport({ scale: state.zoom });
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  const k = Math.min(dpr, Math.sqrt(MAX_CANVAS_PIXELS / (viewport.width * viewport.height)));
-  const w = Math.floor(viewport.width * k);
-  const h = Math.floor(viewport.height * k);
+  const { dpr, k, w, h, ...viewport } = sheetSize(page);
   const sameSheet = painted?.doc === doc && painted?.page === state.pageNum;
   if (!sameSheet) {
     // never show one sheet under another's markups
     painted = null;
-    canvas.width = canvas.height = 1;
     hideDetail();
+    const ready = sheets.get(state.pageNum);
+    if (ready) {
+      show(canvas, ready);
+      painted = { doc: doc!, page: state.pageNum, w: ready.width, h: ready.height };
+    } else canvas.width = canvas.height = 1;
   }
   capped = k < dpr;
 
@@ -378,13 +505,20 @@ async function paintCanvas(page: pdfjsLib.PDFPageProxy, mySeq: number): Promise<
     if (!off) return;
     show(canvas, off);
     painted = { doc: doc!, page: state.pageNum, w, h };
+    if (w * h <= KEEP_PIXELS) keep(state.pageNum, off);
+    else off.width = off.height = 0; // give the memory back now
   };
   const paintDetail = async () => {
     const r = inView(Math.min(400, scrollEl.clientWidth / 4));
     if (r.x1 <= r.x0 || r.y1 <= r.y0) return;
     const d = Math.min(dpr, Math.sqrt(MAX_CANVAS_PIXELS / ((r.x1 - r.x0) * (r.y1 - r.y0))));
     const zoom = state.zoom;
-    const off = await renderOff(page, mySeq, Math.ceil((r.x1 - r.x0) * d), Math.ceil((r.y1 - r.y0) * d), [d, 0, 0, d, -r.x0 * d, -r.y0 * d]);
+    const off = await renderOff(page, mySeq, Math.ceil((r.x1 - r.x0) * d), Math.ceil((r.y1 - r.y0) * d), [d, 0, 0, d, -r.x0 * d, -r.y0 * d], {
+      x0: r.x0 / viewport.width,
+      y0: r.y0 / viewport.height,
+      x1: r.x1 / viewport.width,
+      y1: r.y1 / viewport.height,
+    });
     if (!off) return;
     // placed in fractions of the page, so it stretches with it until redrawn
     const st = detailCanvas.style;
@@ -393,19 +527,17 @@ async function paintCanvas(page: pdfjsLib.PDFPageProxy, mySeq: number): Promise<
     st.width = `${(off.width / d / viewport.width) * 100}%`;
     st.height = `${(off.height / d / viewport.height) * 100}%`;
     show(detailCanvas, off);
+    off.width = off.height = 0;
     detail = { zoom, ...r };
   };
 
-  if (!capped) {
-    await paintSheet();
-    if (mySeq === renderSeq) hideDetail();
-  } else if (sameSheet) {
-    await paintDetail(); // what is being looked at first
-    if (mySeq === renderSeq) await paintSheet();
-  } else {
-    await paintSheet();
-    if (mySeq === renderSeq) await paintDetail();
-  }
+  // what is being looked at first, when that is much less than the whole sheet
+  const r = inView(0);
+  const zoomedIn = w * h > 2 * (r.x1 - r.x0) * (r.y1 - r.y0) * k * k;
+  const current = painted && Math.abs(painted.w - w) <= 2 && Math.abs(painted.h - h) <= 2;
+  if (capped || (zoomedIn && !current)) await paintDetail();
+  if (mySeq === renderSeq) await paintSheet();
+  if (mySeq === renderSeq && !capped) hideDetail();
   if (mySeq === renderSeq && onFirstRender) {
     onFirstRender();
     onFirstRender = null;

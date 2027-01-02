@@ -389,7 +389,7 @@ subscribe(() => {
     scheduleRender(0);
   } else if (state.zoom !== lastZoom) {
     lastZoom = state.zoom;
-    scheduleRender(160);
+    scheduleRender(100);
   }
 
   // nav / zoom readouts

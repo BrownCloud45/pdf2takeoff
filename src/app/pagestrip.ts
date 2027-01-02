@@ -1,15 +1,14 @@
 // Page filmstrip: thumbnails along the bottom of the workspace with per-page
-// calibration status. Thumbs render lazily in a background queue so a 100-page
-// set doesn't stall the viewer.
+// calibration status. Only the thumbs in view are drawn, and only while the
+// viewer has nothing to draw, so a 100-page set doesn't hold the sheet up.
 
 import { state, subscribe, emit, calibrationFor } from './state';
-import { getPdfDoc } from './viewer';
+import { drawThumb, getPdfDoc } from './viewer';
 
 let strip: HTMLElement;
-let lastFileKey = '';
+let lastDoc: unknown = null;
 let shownPage = 0; // the page last scrolled to
-const thumbs = new Map<number, string>(); // page -> dataURL
-let queue: number[] = [];
+const thumbs = new Set<number>(); // pages drawn
 let running = false;
 
 export function initPageStrip(el: HTMLElement): void {
@@ -23,44 +22,33 @@ export function initPageStrip(el: HTMLElement): void {
       emit(); // main's subscription re-renders the page
     }
   });
+  strip.addEventListener('scroll', () => void drain(), { passive: true });
+  window.addEventListener('resize', () => void drain());
   subscribe(render);
   render();
 }
 
 function render(): void {
   if (!strip) return;
-  const fileKey = `${state.fileName}:${state.pageCount}`;
-  const newDoc = fileKey !== lastFileKey;
-  if (newDoc) {
-    lastFileKey = fileKey;
+  const doc = getPdfDoc();
+  if (doc !== lastDoc || strip.childElementCount !== state.pageCount) {
+    lastDoc = doc;
     thumbs.clear();
-    queue = [];
     shownPage = 0;
+    strip.replaceChildren(...Array.from({ length: state.pageCount }, (_, i) => thumb(i + 1)));
   }
   strip.classList.toggle('hidden', state.pageCount === 0);
-  strip.replaceChildren();
   for (let p = 1; p <= state.pageCount; p++) {
-    const btn = document.createElement('button');
-    btn.className = 'page-thumb' + (p === state.pageNum ? ' active' : '');
-    btn.dataset.page = String(p);
-    const img = document.createElement('img');
-    img.alt = `Page ${p}`;
-    const existing = thumbs.get(p);
-    if (existing) img.src = existing;
-    else img.className = 'pending';
-    const num = document.createElement('span');
-    num.className = 'page-thumb-num';
-    num.textContent = String(p);
-    btn.appendChild(img);
-    btn.appendChild(num);
-    if (calibrationFor(p)) {
-      const dot = document.createElement('i');
-      dot.className = 'calib-dot';
-      dot.title = 'Calibrated';
-      btn.appendChild(dot);
+    const btn = strip.children[p - 1];
+    btn.classList.toggle('active', p === state.pageNum);
+    const dot = btn.querySelector('.calib-dot');
+    if (!calibrationFor(p)) dot?.remove();
+    else if (!dot) {
+      const i = document.createElement('i');
+      i.className = 'calib-dot';
+      i.title = 'Calibrated';
+      btn.append(i);
     }
-    strip.appendChild(btn);
-    if (!existing && !queue.includes(p)) queue.push(p);
   }
   // only when the page changes, so scrolling the strip by hand is left alone
   if (state.pageNum !== shownPage) {
@@ -68,6 +56,34 @@ function render(): void {
     showActive();
   }
   void drain();
+}
+
+function thumb(p: number): HTMLElement {
+  const btn = document.createElement('button');
+  btn.className = 'page-thumb';
+  btn.dataset.page = String(p);
+  const img = document.createElement('img');
+  img.alt = `Page ${p}`;
+  img.className = 'pending';
+  const num = document.createElement('span');
+  num.className = 'page-thumb-num';
+  num.textContent = String(p);
+  btn.append(img, num);
+  return btn;
+}
+
+/** The next thumbnail to draw: in view or nearly, closest to the current page. */
+function nextThumb(): number | null {
+  const view = strip.getBoundingClientRect();
+  if (!view.width) return null;
+  let best: number | null = null;
+  for (let p = 1; p <= state.pageCount; p++) {
+    if (thumbs.has(p)) continue;
+    if (best !== null && Math.abs(p - state.pageNum) >= Math.abs(best - state.pageNum)) continue;
+    const r = strip.children[p - 1]?.getBoundingClientRect();
+    if (r && r.right > view.left - 200 && r.left < view.right + 200) best = p;
+  }
+  return best;
 }
 
 /** Bring the current page's thumbnail into view, in the middle, unless it already is. */
@@ -84,24 +100,14 @@ async function drain(): Promise<void> {
   if (running) return;
   running = true;
   try {
-    const doc = getPdfDoc();
-    while (queue.length && doc) {
-      const p = queue.shift()!;
-      if (thumbs.has(p)) continue;
-      const page = await doc.getPage(p);
-      const vp1 = page.getViewport({ scale: 1 });
-      const scale = 104 / vp1.width;
-      const vp = page.getViewport({ scale });
-      const cnv = document.createElement('canvas');
-      cnv.width = Math.max(1, Math.round(vp.width));
-      cnv.height = Math.max(1, Math.round(vp.height));
-      const ctx = cnv.getContext('2d')!;
-      await page.render({ canvas: cnv, canvasContext: ctx, viewport: vp }).promise;
-      const url = cnv.toDataURL('image/jpeg', 0.72);
-      thumbs.set(p, url);
+    for (let p = nextThumb(); p !== null && getPdfDoc(); p = nextThumb()) {
+      const doc = getPdfDoc();
+      const cnv = await drawThumb(p, 104);
+      if (!cnv || doc !== lastDoc) continue;
+      thumbs.add(p);
       const img = strip.querySelector<HTMLImageElement>(`[data-page="${p}"] img`);
       if (img) {
-        img.src = url;
+        img.src = cnv.toDataURL('image/jpeg', 0.72);
         img.className = '';
       }
     }
