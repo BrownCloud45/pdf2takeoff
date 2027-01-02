@@ -4,7 +4,7 @@
 // globally in IndexedDB, not per file.
 
 import { state, emit, calibrationFor, type ToolPreset } from './state';
-import { MAX_FAVORITES, WIDE_CROSSWALKS, withStripingItems, libraryFile, parseLibrary, shortcutOf, shortcutTaken } from '../engine/striping';
+import { MAX_FAVORITES, WIDE_CROSSWALKS, withStripingItems, searchLibrary, libraryFile, parseLibrary, shortcutOf, shortcutTaken } from '../engine/striping';
 import { savePresets } from './persistence';
 import { setTool, showHint } from './tools';
 import { styleFor, colorPicker, restyle, setColor, setFormula } from './itemstyle';
@@ -48,12 +48,39 @@ export function typeIcon(type: ToolPreset['type']): string {
 }
 
 let listEl: HTMLElement;
+let searchEl: HTMLInputElement;
+/** Place of the match Enter picks, among those listed. */
+let match = 0;
 /** The item in the form, when it is one being edited. */
 let editing: ToolPreset | null = null;
 let editItem: (p: ToolPreset) => void = () => {};
 
 export function initLibrary(): void {
   listEl = document.getElementById('presetList')!;
+  searchEl = document.getElementById('librarySearch') as HTMLInputElement;
+  searchEl.addEventListener('input', () => {
+    match = 0;
+    renderLibrary();
+    listEl.scrollTop = 0;
+  });
+  searchEl.addEventListener('keydown', (e) => {
+    const chips = [...listEl.querySelectorAll<HTMLElement>('.preset-chip')];
+    if (e.key === 'Escape') {
+      clearSearch();
+      searchEl.blur();
+    } else if (!searchEl.value.trim() || !chips.length) return;
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      match = (match + (e.key === 'ArrowDown' ? 1 : -1) + chips.length) % chips.length;
+      renderLibrary();
+      listEl.querySelector('.match')?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter') {
+      const index = Number(chips[match].dataset.preset);
+      clearSearch();
+      searchEl.blur(); // the tool keys work again
+      activatePreset(index);
+    } else return;
+    e.preventDefault();
+  });
   const form = document.getElementById('itemForm') as HTMLFormElement;
   const field = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const name = field<HTMLInputElement>('itemName');
@@ -140,7 +167,10 @@ export function initLibrary(): void {
     else delete item.key;
     setColor(item, color);
     if (formulaOf(item) !== read.formula) setFormula(item, read.formula);
-    if (!was) state.presets.push(item);
+    if (!was) {
+      state.presets.push(item);
+      clearSearch(); // or the new one may not be listed
+    }
     const changed = restyled ? restyle(item) : 0;
     void savePresets(state.presets);
     fill(null);
@@ -204,9 +234,18 @@ export function initLibrary(): void {
       return;
     }
     const chip = target.closest('[data-preset]');
-    if (chip) activatePreset(Number(chip.getAttribute('data-preset')));
+    if (!chip) return;
+    clearSearch();
+    activatePreset(Number(chip.getAttribute('data-preset')));
   });
 
+  renderLibrary();
+}
+
+/** Back to the whole library. */
+function clearSearch(): void {
+  searchEl.value = '';
+  match = 0;
   renderLibrary();
 }
 
@@ -247,9 +286,19 @@ export function renderLibrary(): void {
     listEl.appendChild(empty);
     return;
   }
-  state.presets.forEach((p, i) => {
+  const searching = !!searchEl.value.trim();
+  const listed = searching ? searchLibrary(state.presets, searchEl.value) : state.presets;
+  if (!listed.length) {
+    const none = document.createElement('div');
+    none.className = 'preset-empty';
+    none.textContent = 'No item like that. Use Add Item to make it.';
+    listEl.appendChild(none);
+  }
+  match = Math.min(match, Math.max(0, listed.length - 1));
+  listed.forEach((p, at) => {
+    const i = state.presets.indexOf(p);
     const chip = document.createElement('button');
-    chip.className = 'preset-chip' + (state.activePreset === p ? ' active' : '');
+    chip.className = 'preset-chip' + (state.activePreset === p ? ' active' : '') + (searching && at === match ? ' match' : '');
     chip.dataset.preset = String(i);
     chip.innerHTML = `<span class="tag tag-${p.type}">${typeIcon(p.type)} ${p.type}</span><span class="preset-dot" style="background:${colorOf(p)}"></span><span class="preset-label">${escapeHtml(p.label)}</span>${p.key ? `<kbd title="Shortcut key">${p.key}</kbd>` : ''}<span class="preset-edit" data-edit-preset="${i}" title="Edit name, color, formula and shortcut key">✎</span><span class="preset-fav${p.fav ? ' on' : ''}" data-fav-preset="${i}" title="${p.fav ? 'Remove from' : 'Add to'} the right-click favorites">${p.fav ? '★' : '☆'}</span><span class="preset-del" data-del-preset="${i}" title="Delete preset">✕</span>`;
     chip.title = `Measure ${p.type} pre-labelled “${p.label}”${formulaOf(p) ? ` · ${formulaOf(p)}` : ''}`;
