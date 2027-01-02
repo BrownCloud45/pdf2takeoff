@@ -2,7 +2,7 @@
 // a click will land. The geometry is in engine/snap.ts.
 
 import { state, subscribe, type Pt } from './state';
-import { getPageVector, getPdfDoc, pageBox, pdfToView } from './viewer';
+import { getPageVector, getPdfDoc, pageBoxOf, pdfToView, sheetDrawn } from './viewer';
 import { SnapIndex, type Snap } from '../engine/snap';
 import { LineTracer } from '../engine/trace';
 
@@ -14,23 +14,42 @@ const KEY = 'p2t-snap';
 
 let on = true;
 let layer: SVGGElement;
-let index: { doc: unknown; page: number; ready: SnapIndex | null; tracer: LineTracer | null } | null = null;
+let index: { doc: unknown; page: number; ready: SnapIndex | null; tracer: LineTracer | null; done: Promise<SnapIndex | null> | null } | null = null;
 
-/** Read the current page's linework, once per page. */
-export async function load(): Promise<SnapIndex | null> {
+/** Read the current page's linework, once per page; then the pages either side, for turning to. */
+export function load(): Promise<SnapIndex | null> {
   const doc = getPdfDoc();
   const page = state.pageNum;
-  if (!doc) return null;
-  if (index?.doc === doc && index.page === page) return index.ready;
-  const mine = (index = { doc, page, ready: null as SnapIndex | null, tracer: null as LineTracer | null });
-  const vec = await getPageVector(page).catch(() => null);
-  const box = pageBox();
+  if (!doc) return Promise.resolve(null);
+  if (index?.doc === doc && index.page === page) return index.done ?? Promise.resolve(index.ready);
+  const mine = (index = { doc, page, ready: null as SnapIndex | null, tracer: null as LineTracer | null, done: null as Promise<SnapIndex | null> | null });
+  mine.done = read(mine).finally(() => {
+    mine.done = null;
+    if (!mine.ready && index === mine) index = null; // failed: try again next time
+    else void readAhead(mine);
+  });
+  return mine.done;
+}
+
+async function read(mine: NonNullable<typeof index>): Promise<SnapIndex | null> {
+  const [vec, box] = await Promise.all([getPageVector(mine.page).catch(() => null), pageBoxOf(mine.page).catch(() => null)]);
   if (vec && box && index === mine) {
     mine.ready = new SnapIndex(vec.segs, box);
     mine.tracer = new LineTracer(vec, mine.ready);
   }
   return mine.ready;
 }
+
+async function readAhead(mine: NonNullable<typeof index>): Promise<void> {
+  for (const n of [mine.page + 1, mine.page - 1]) {
+    await sheetDrawn();
+    if (index !== mine || getPdfDoc() !== mine.doc) return;
+    if (n >= 1 && n <= state.pageCount) await getPageVector(n).catch(() => null);
+  }
+}
+
+/** The current page's lines while they are still being read, else null. */
+export const reading = (): Promise<unknown> | null => (index?.doc === getPdfDoc() && index?.page === state.pageNum ? index.done : null);
 
 /** Follows the current page's lines (see predict.ts); null until they are read. */
 export const lineTracer = (): LineTracer | null => (index?.doc === getPdfDoc() && index?.page === state.pageNum ? index.tracer : null);

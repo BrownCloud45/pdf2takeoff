@@ -183,11 +183,26 @@ function cached<T>(store: WeakMap<PDFDocumentProxy, Map<number, Promise<T>>>, d:
 export async function getPageVector(pageNum: number, clean = false): Promise<VecPage | null> {
   const d = doc;
   if (!d) return null;
-  return cached(clean ? cleanVectorCache : vectorCache, d, pageNum, async () => {
+  const vec = cached(clean ? cleanVectorCache : vectorCache, d, pageNum, async () => {
     const fill = clean ? await getFillLayers() : null;
     const [page, layers] = await Promise.all([d.getPage(pageNum), fill ? fill.config : d.getOptionalContentConfig()]);
     return vectorize(await page.getOperatorList(), pdfjsLib.OPS, { isVisible: (g) => layers.isVisible(g as never) });
   });
+  if (pageNum === state.pageNum) {
+    // drawing ahead waits for this: both need the worker that reads the file
+    const mine = (wanted = vec.then(() => {}, () => {}).finally(() => {
+      if (wanted === mine) wanted = null;
+    }));
+  }
+  return vec;
+}
+
+/** The current page's lines being read, for snapping and Predict. */
+let wanted: Promise<void> | null = null;
+
+/** Resolves once the sheet in view is drawn. */
+export async function sheetDrawn(): Promise<void> {
+  while (underWay) await underWay.done.catch(() => {});
 }
 
 /** The page's text-layer items (empty for scans or before a document loads). */
@@ -381,6 +396,7 @@ function keep(pageNum: number, sheet: HTMLCanvasElement): void {
 /** Once the sheet in view is done: draw the ones next to it, for turning the page. */
 async function drawNeighbours(mySeq: number): Promise<void> {
   const d = doc;
+  while (wanted) await wanted;
   for (const n of [state.pageNum + 1, state.pageNum - 1]) {
     if (!d || mySeq !== renderSeq) return;
     if (n < 1 || n > state.pageCount) continue;
@@ -415,7 +431,8 @@ let yieldToSheet: (() => void) | null = null;
 export async function drawThumb(pageNum: number, width: number): Promise<HTMLCanvasElement | false> {
   const d = doc;
   if (!d) return false;
-  while (underWay) await underWay.done.catch(() => {});
+  await sheetDrawn();
+  while (wanted) await wanted;
   const page = await d.getPage(pageNum);
   if (underWay || d !== doc) return false;
   const size = page.getViewport({ scale: 1 });
@@ -562,9 +579,9 @@ function bindDetail(): void {
   new ResizeObserver(check).observe(scrollEl);
 }
 
-/** The page's box in PDF space: [x0, y0, x1, y1]. */
-export function pageBox(): number[] | null {
-  return viewport1 ? [...viewport1.viewBox] : null;
+/** A page's box in PDF space: [x0, y0, x1, y1]. */
+export async function pageBoxOf(pageNum: number): Promise<number[] | null> {
+  return doc ? [...(await doc.getPage(pageNum)).view] : null;
 }
 
 export function viewSize(): { w: number; h: number } {

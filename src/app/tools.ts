@@ -20,7 +20,7 @@ import { dynamicFill, sheetDoorWidthPx, DOOR_CHECK_MAX_PX } from '../engine/dyna
 import { copiedCount, copySelected, deleteSelected, paste, pushUndo, selectedMarkups, undo } from './selection';
 import { styleFor } from './itemstyle';
 import { snapped, clearSnapMark } from './snap';
-import { predictedLine } from './predict';
+import { linesPending, predictedLine, predicting } from './predict';
 import { itemForKey, measure } from './library';
 import { formatMarkupValue } from '../engine/export';
 import { renderRaster } from './raster';
@@ -91,7 +91,7 @@ export function initTools(overlay: SVGSVGElement): void {
     refreshPreview();
   });
   svg.addEventListener('pointerleave', () => {
-    found = null;
+    found = pointer = null;
     cursor = null;
     clearSnapMark();
     refreshPreview();
@@ -202,9 +202,16 @@ function onPointerDown(e: PointerEvent): void {
   }
   const at = eventToPdf(e);
   if (!at) return;
-  const line = draft.length ? null : predictedLine(at);
-  if (line) {
-    measureLine(line);
+  const pending = draft.length ? null : linesPending();
+  if (pending) {
+    // clicked before the lines are read: the click counts once they are
+    const page = state.pageNum;
+    hint(READING);
+    void pending.then(() => state.tool === 'length' && state.pageNum === page && placeLength(at), () => {});
+    return;
+  }
+  if (state.tool === 'length') {
+    placeLength(at);
     return;
   }
   const p = snapped(at);
@@ -222,7 +229,6 @@ function onPointerDown(e: PointerEvent): void {
       refreshPreview();
       break;
     }
-    case 'length':
     case 'area':
     case 'perimeter':
     case 'volume':
@@ -334,9 +340,36 @@ function beginDrag(m: Markup, vtxIdx: number | null, e: PointerEvent, add = fals
   window.addEventListener('pointercancel', up);
 }
 
+const READING = 'Reading the lines on this sheet…';
+let pointer: Pt | null = null;
+let waiting = false;
+
+/** A click with the Length tool: a whole line when Predict finds one, else the next point. */
+function placeLength(at: Pt): void {
+  const line = draft.length ? null : predictedLine(at);
+  if (line) return measureLine(line);
+  if (predicting() && !draft.length) hint('No line found here, so this starts one by hand · click its next point, or Esc to cancel');
+  draft.push(snapped(at));
+  refreshPreview();
+}
+
 function onPointerMove(e: PointerEvent): void {
   if (state.tool === 'pan') return;
-  const at = eventToPdf(e);
+  pointer = eventToPdf(e);
+  hover(pointer);
+  const pending = linesPending();
+  if (!pending || waiting || draft.length) return;
+  waiting = true;
+  hint(READING);
+  void pending.catch(() => {}).then(() => {
+    waiting = false;
+    if (linesPending()) return;
+    if (document.getElementById('toolHint')?.textContent === READING) hint('Predict is on · point at a line and click once to measure all of it');
+    if (pointer && state.tool === 'length' && !draft.length) hover(pointer);
+  });
+}
+
+function hover(at: Pt | null): void {
   const line = at && !draft.length ? predictedLine(at) : null;
   found = line && at && { points: line, at, page: state.pageNum };
   cursor = found ? at : at && snapped(at);
