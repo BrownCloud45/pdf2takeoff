@@ -2,7 +2,7 @@
 // Behavioural check for the striping library (engine/striping.ts): what it
 // holds, how it seeds an existing library, and how the right-click search ranks.
 
-import { STRIPING_ITEMS, MAX_FAVORITES, withStripingItems, searchLibrary, findItem, libraryFile, parseLibrary } from '../src/engine/striping.ts';
+import { STRIPING_ITEMS, MAX_FAVORITES, withStripingItems, searchLibrary, findItem, libraryFile, parseLibrary, shortcutOf, shortcutTaken } from '../src/engine/striping.ts';
 import { cleanFormula } from '../src/engine/formula.ts';
 import { boxOf, boxTouches } from '../src/engine/select.ts';
 import { SnapIndex } from '../src/engine/snap.ts';
@@ -85,6 +85,12 @@ check('formula: counts', stops.total === 44, stops.total);
 
 const named = (t, n) => findItem(STRIPING_ITEMS, t, n)?.label;
 check('library: a typed name finds its item, of the same measure only', named('length', 'd29') === 'D.29' && named('area', '24 crosswalk 2X2') === '24" Crosswalk 2x2' && named('area', 'Crosswalk') === undefined && named('count', 'Stop') === 'Stop' && named('area', '--') === undefined);
+
+const press = (key, code, more = {}) => shortcutOf({ key, code, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...more });
+check('shortcut: letters and digits, with Shift or not', press('b', 'KeyB') === 'B' && press('B', 'KeyB') === 'B' && press('!', 'Digit1', { shiftKey: true }) === 'Shift+1' && press('4', 'Numpad4') === '4' && press('S', 'KeyS', { shiftKey: true }) === 'Shift+S' && press('c', 'KeyC', { ctrlKey: true }) === null && press('Shift', 'ShiftLeft', { shiftKey: true }) === null && press('-', 'Minus') === null);
+const keyed = [{ type: 'count', label: 'Stop', key: '1' }, { type: 'length', label: 'D.29', key: 'Shift+D' }];
+check('shortcut: one item each, and not a tool\'s', /Stop/.test(shortcutTaken('1', keyed)) && shortcutTaken('1', keyed, keyed[0]) === '' && /Fill/.test(shortcutTaken('D', keyed)) && shortcutTaken('2', keyed) === '');
+check('shortcut: kept in the library file, bad ones dropped', JSON.stringify(parseLibrary(libraryFile(keyed))) === JSON.stringify(keyed) && parseLibrary(JSON.stringify({ items: [keyed[0], { type: 'count', label: 'a', key: '1' }, { type: 'count', label: 'b', key: 'D' }, { type: 'count', label: 'c', key: '<b>' }] })).filter((p) => p.key).length === 1);
 
 if (failed) process.exit(1);
 console.log('striping checks passed');

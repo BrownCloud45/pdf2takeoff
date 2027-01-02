@@ -21,6 +21,7 @@ import { copiedCount, copySelected, deleteSelected, paste, pushUndo, selectedMar
 import { styleFor } from './itemstyle';
 import { snapped, clearSnapMark } from './snap';
 import { predictedLine } from './predict';
+import { itemForKey, measure } from './library';
 import { formatMarkupValue } from '../engine/export';
 import { renderRaster } from './raster';
 import type { RasterPage } from '../engine/ports';
@@ -1013,6 +1014,14 @@ function onKeyDown(e: KeyboardEvent): void {
       renderMarkups();
       emit();
     }
+    return;
+  }
+  const item = e.repeat || compareState.active || !getPdfDoc() ? undefined : itemForKey(e);
+  if (item) {
+    // what is being measured is finished first, as a right-click would
+    if (isDrawing()) endDraft();
+    const asking = [depthM, vpM].some((m) => m && !m.classList.contains('hidden'));
+    if (!isDrawing() && !asking) measure(item);
     return;
   }
   if (toolKeys[k] && !e.metaKey && !e.ctrlKey && !e.altKey) {

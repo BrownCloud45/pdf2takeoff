@@ -4,7 +4,7 @@
 // globally in IndexedDB, not per file.
 
 import { state, emit, calibrationFor, type ToolPreset } from './state';
-import { MAX_FAVORITES, WIDE_CROSSWALKS, withStripingItems, libraryFile, parseLibrary } from '../engine/striping';
+import { MAX_FAVORITES, WIDE_CROSSWALKS, withStripingItems, libraryFile, parseLibrary, shortcutOf, shortcutTaken } from '../engine/striping';
 import { savePresets } from './persistence';
 import { setTool, showHint } from './tools';
 import { styleFor, colorPicker, restyle, setColor, setFormula } from './itemstyle';
@@ -61,6 +61,17 @@ export function initLibrary(): void {
   const formula = field<HTMLInputElement>('itemFormula');
   const fav = field<HTMLInputElement>('itemFav');
   const error = field('itemError');
+  const shortcut = field<HTMLInputElement>('itemKey');
+  shortcut.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab' || e.key === 'Enter') return;
+    e.preventDefault();
+    if (e.key === 'Escape') return shortcut.blur();
+    if (e.key === 'Backspace' || e.key === 'Delete') shortcut.value = error.textContent = '';
+    const key = shortcutOf(e);
+    if (!key) return;
+    error.textContent = shortcutTaken(key, state.presets, editing ?? undefined);
+    if (!error.textContent) shortcut.value = key;
+  });
   let color = '';
   const picker = colorPicker((c) => showColor(c));
   const showColor = (c: string) => picker.set((color = c), unit.value);
@@ -84,6 +95,7 @@ export function initLibrary(): void {
       if (offered) unit.value = p.type;
       formula.value = formulaOf(p);
       fav.checked = !!p.fav;
+      shortcut.value = p.key ?? '';
     }
     showColor(p?.color ?? '');
     field('itemSubmit').textContent = p ? 'Save Item' : 'Add';
@@ -124,6 +136,8 @@ export function initLibrary(): void {
     item.type = type;
     item.label = label;
     item.fav = fav.checked;
+    if (shortcut.value) item.key = shortcut.value;
+    else delete item.key;
     setColor(item, color);
     if (formulaOf(item) !== read.formula) setFormula(item, read.formula);
     if (!was) state.presets.push(item);
@@ -217,6 +231,12 @@ export function measure(preset: ToolPreset): void {
   emit();
 }
 
+/** The item a key press switches to, if one has that shortcut. */
+export const itemForKey = (e: KeyboardEvent): ToolPreset | undefined => {
+  const key = shortcutOf(e);
+  return key ? state.presets.find((p) => p.key === key) : undefined;
+};
+
 export function renderLibrary(): void {
   if (!listEl) return;
   listEl.replaceChildren();
@@ -231,7 +251,7 @@ export function renderLibrary(): void {
     const chip = document.createElement('button');
     chip.className = 'preset-chip' + (state.activePreset === p ? ' active' : '');
     chip.dataset.preset = String(i);
-    chip.innerHTML = `<span class="tag tag-${p.type}">${typeIcon(p.type)} ${p.type}</span><span class="preset-dot" style="background:${colorOf(p)}"></span><span class="preset-label">${escapeHtml(p.label)}</span><span class="preset-edit" data-edit-preset="${i}" title="Edit name, color and formula">✎</span><span class="preset-fav${p.fav ? ' on' : ''}" data-fav-preset="${i}" title="${p.fav ? 'Remove from' : 'Add to'} the right-click favorites">${p.fav ? '★' : '☆'}</span><span class="preset-del" data-del-preset="${i}" title="Delete preset">✕</span>`;
+    chip.innerHTML = `<span class="tag tag-${p.type}">${typeIcon(p.type)} ${p.type}</span><span class="preset-dot" style="background:${colorOf(p)}"></span><span class="preset-label">${escapeHtml(p.label)}</span>${p.key ? `<kbd title="Shortcut key">${p.key}</kbd>` : ''}<span class="preset-edit" data-edit-preset="${i}" title="Edit name, color, formula and shortcut key">✎</span><span class="preset-fav${p.fav ? ' on' : ''}" data-fav-preset="${i}" title="${p.fav ? 'Remove from' : 'Add to'} the right-click favorites">${p.fav ? '★' : '☆'}</span><span class="preset-del" data-del-preset="${i}" title="Delete preset">✕</span>`;
     chip.title = `Measure ${p.type} pre-labelled “${p.label}”${formulaOf(p) ? ` · ${formulaOf(p)}` : ''}`;
     listEl.appendChild(chip);
   });

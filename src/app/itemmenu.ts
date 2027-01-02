@@ -58,7 +58,13 @@ function render(): void {
       const dot = document.createElement('span');
       dot.className = 'preset-dot';
       dot.style.background = colorOf(p);
-      row.append(kind, dot, label, star);
+      row.append(kind, dot, label);
+      if (p.key) {
+        const key = document.createElement('kbd');
+        key.textContent = p.key;
+        row.append(key);
+      }
+      row.append(star);
       row.addEventListener('mousemove', () => {
         active = i;
         mark(false);

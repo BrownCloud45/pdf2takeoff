@@ -17,6 +17,28 @@ export interface LibraryItem {
   formula?: string;
   /** line colour, "#rrggbb" */
   color?: string;
+  /** the key that switches to it: "1", "B" or "Shift+S" */
+  key?: string;
+}
+
+/** Keys the app itself uses; an item can have them with Shift. */
+const APP_KEYS: Record<string, string> = {
+  V: 'Select', C: 'Calibrate', W: 'Viewport', L: 'Length', A: 'Area', N: 'Count', P: 'Perimeter', O: 'Volume', G: 'Angle', T: 'Note', D: 'Fill', S: 'Scan', F: 'Fit width',
+};
+
+/** The shortcut a key press stands for; null for anything but a letter or a digit, alone or with Shift. */
+export function shortcutOf(e: { key: string; code: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean }): string | null {
+  if (e.ctrlKey || e.metaKey || e.altKey) return null;
+  // Shift and a digit types a symbol, so digits go by where they are
+  const c = /^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1] ?? (/^[a-z]$/i.test(e.key) ? e.key.toUpperCase() : '');
+  return c ? `${e.shiftKey ? 'Shift+' : ''}${c}` : null;
+}
+
+/** Why an item cannot have this shortcut; '' when it can. */
+export function shortcutTaken(key: string, items: readonly LibraryItem[], own?: LibraryItem): string {
+  if (APP_KEYS[key]) return `${key} is already ${APP_KEYS[key]}. Try Shift+${key}.`;
+  const other = items.find((p) => p !== own && p.key === key);
+  return other ? `${key} is already ${other.label}. Pick another key, or clear it there first.` : '';
 }
 
 export const MAX_FAVORITES = 15;
@@ -97,7 +119,7 @@ export function searchLibrary<T extends LibraryItem>(items: readonly T[], query:
 
 /** The library as a file, to carry to another browser or computer. */
 export function libraryFile(items: readonly LibraryItem[]): string {
-  return JSON.stringify({ striping_library: 1, items: items.map(({ type, label, fav, factor, formula, color }) => ({ type, label, ...(fav ? { fav } : {}), ...(factor ? { factor } : {}), ...(formula ? { formula } : {}), ...(color ? { color } : {}) })) }, null, 1);
+  return JSON.stringify({ striping_library: 1, items: items.map(({ type, label, fav, factor, formula, color, key }) => ({ type, label, ...(fav ? { fav } : {}), ...(factor ? { factor } : {}), ...(formula ? { formula } : {}), ...(color ? { color } : {}), ...(key ? { key } : {}) })) }, null, 1);
 }
 
 const TYPES = new Set<string>(['length', 'area', 'count', 'perimeter', 'volume', 'angle', 'note']);
@@ -123,7 +145,8 @@ export function parseLibrary(text: string): LibraryItem[] | null {
     const read = typeof r.formula === 'string' ? cleanFormula(r.formula) : null;
     const formula = read && 'formula' in read && read.formula ? { formula: read.formula } : {};
     const color = typeof r.color === 'string' && /^#[0-9a-f]{6}$/i.test(r.color) ? { color: r.color.toLowerCase() } : {};
-    items.push({ type: r.type as MarkupType, label, ...(r.fav && favs++ < MAX_FAVORITES ? { fav: true } : {}), ...factor, ...formula, ...color });
+    const shortcut = typeof r.key === 'string' && /^(Shift\+)?[A-Z0-9]$/.test(r.key) && !shortcutTaken(r.key, items) ? { key: r.key } : {};
+    items.push({ type: r.type as MarkupType, label, ...(r.fav && favs++ < MAX_FAVORITES ? { fav: true } : {}), ...factor, ...formula, ...color, ...shortcut });
   }
   return items.length ? items : null;
 }

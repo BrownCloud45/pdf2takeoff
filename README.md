@@ -265,6 +265,7 @@ showing where the engine's scan and OCR paths still fall short.
 | Key | Action |
 | --- | --- |
 | `V` / `C` / `W` / `L` / `A` / `N` / `P` / `O` / `G` / `T` / `D` / `S` | select · calibrate · viewport · length · area · count · perimeter · volume · angle · note · fill · scan |
+| a letter or number you choose, alone or with `Shift` | switch to a library item: set it with the item's ✎ in the Library tab |
 | `F` | fit width |
 | `+` / `−` | zoom |
 | `←` / `→` | previous / next page |
